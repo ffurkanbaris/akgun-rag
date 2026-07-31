@@ -1,0 +1,40 @@
+# ── Core ─────────────────────────────────────────────────────────────────────
+python-dotenv>=1.0.0
+pydantic>=2.7.0
+pydantic-settings>=2.3.0
+
+# ── Embeddings & Reranking ────────────────────────────────────────────────────
+FlagEmbedding>=1.3.0          # BGE-M3 (dense + sparse) + bge-reranker-v2-m3
+torch>=2.2.0                  # CUDA GPU support
+transformers>=4.40.0
+
+# ── Vector Database ───────────────────────────────────────────────────────────
+qdrant-client>=1.10.0
+
+# ── LangChain Orchestration ───────────────────────────────────────────────────
+langchain>=0.3.0
+langchain-community>=0.3.0
+langchain-google-genai>=1.0.0 # Google Gemini LLM
+
+# ── Document Loaders ──────────────────────────────────────────────────────────
+pypdf>=4.0.0                  # PDF
+python-docx>=1.1.0            # Word (.docx)
+docx2txt>=0.8                 # Word fallback
+unstructured[md]>=0.14.0      # Markdown + general unstructured docs
+beautifulsoup4>=4.12.0        # Web page parsing
+requests>=2.32.0              # Web loader
+
+# ── FastAPI ───────────────────────────────────────────────────────────────────
+fastapi>=0.111.0
+uvicorn[standard]>=0.30.0
+python-multipart>=0.0.9       # File uploads
+
+# ── Task Queue ────────────────────────────────────────────────────────────────
+arq>=0.25.0                   # Async Redis-backed task queue (replaces threading)
+redis[hiredis]>=5.0.0         # Redis client + fast C parser
+
+# ── Utilities ─────────────────────────────────────────────────────────────────
+tqdm>=4.66.0                  # Progress bars
+loguru>=0.7.0                 # Structured logging
+tenacity>=8.3.0               # Retry logic for API calls
+numpy>=1.26.0

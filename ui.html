@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DocRAG — Minimalist Search</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #09090b;
+    --surface: rgba(24, 24, 27, 0.7);
+    --surface-solid: #18181b;
+    --border: rgba(255, 255, 255, 0.1);
+    --accent: #e4e4e7;
+    --accent-glow: rgba(255, 255, 255, 0.05);
+    --text: #fafafa;
+    --muted: #a1a1aa;
+    --radius: 16px;
+  }
+
+  body {
+    font-family: 'Outfit', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ── Custom Scrollbar ── */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: 99px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.25);
+  }
+
+  /* ── Header ── */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 24px;
+    z-index: 10;
+  }
+  .menu-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    width: 40px; height: 40px;
+    border-radius: 50%;
+    cursor: pointer;
+    font-size: 16px;
+    display: flex; align-items: center; justify-content: center;
+    transition: 0.2s;
+  }
+  .menu-btn:hover { background: var(--surface-solid); }
+  .header-center {
+    font-weight: 500; letter-spacing: 0.05em; color: var(--text);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .active-badge {
+    background: rgba(255,255,255,0.1);
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  /* ── Drawer (Sidebar) ── */
+  .drawer-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+    backdrop-filter: blur(4px); z-index: 99;
+    opacity: 0; pointer-events: none; transition: 0.3s;
+  }
+  .drawer-overlay.open { opacity: 1; pointer-events: auto; }
+  
+  .drawer {
+    position: fixed; top: 0; left: -320px; bottom: 0; width: 320px;
+    background: var(--surface-solid); border-right: 1px solid var(--border);
+    z-index: 100; transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    padding: 24px; display: flex; flex-direction: column; gap: 24px;
+    overflow-y: auto;
+  }
+  .drawer.open { transform: translateX(320px); }
+  
+  .drawer-header { display: flex; justify-content: space-between; align-items: center; }
+  .drawer-title { font-weight: 600; font-size: 18px; }
+  .close-btn { background: transparent; border: none; color: var(--muted); font-size: 20px; cursor: pointer; }
+  .close-btn:hover { color: var(--text); }
+
+  /* Modal */
+  .modal {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 90%; max-width: 600px; max-height: 80vh;
+    background: var(--surface-solid); border: 1px solid var(--border);
+    border-radius: 16px; padding: 24px; z-index: 100;
+    display: none; flex-direction: column; overflow-y: auto;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+  }
+  .modal.open { display: flex; }
+
+  /* Drawer Contents */
+  .section-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin-bottom: 12px; }
+  
+  .status-row { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 8px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+  .dot.green { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+  .dot.yellow { background: #facc15; }
+  .dot.red { background: #f87171; }
+
+  .input-text {
+    width: 100%; background: transparent; border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 12px; color: var(--text); font-family: inherit; font-size: 14px;
+    outline: none; transition: 0.2s;
+  }
+  .input-text:focus { border-color: #fff; }
+
+  .upload-zone {
+    border: 1px dashed var(--border); border-radius: 12px;
+    padding: 20px; text-align: center; cursor: pointer; transition: 0.2s;
+  }
+  .upload-zone:hover { border-color: #fff; background: rgba(255,255,255,0.02); }
+  .upload-zone p { font-size: 13px; color: var(--muted); margin-top: 8px; }
+
+  .btn {
+    background: #fff; color: #000; border: none; padding: 10px 16px;
+    border-radius: 8px; font-weight: 500; cursor: pointer; transition: 0.2s;
+    font-family: inherit; width: 100%; display: flex; justify-content: center;
+  }
+  .btn:hover { opacity: 0.9; transform: translateY(-1px); }
+  .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
+  .btn-outline:hover { border-color: #fff; background: rgba(255,255,255,0.05); }
+
+  .progress-bar { height: 2px; background: var(--border); border-radius: 2px; margin-top: 8px; overflow: hidden; }
+  .progress-fill { height: 100%; width: 0%; background: #fff; transition: width 0.3s; }
+
+  .doc-list { display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto; }
+  .doc-item {
+    border: 1px solid var(--border); border-radius: 8px; padding: 12px;
+    transition: 0.2s;
+  }
+  .doc-item:hover { border-color: #fff; }
+  .doc-item.active { border-color: #fff; background: rgba(255,255,255,0.05); }
+  .doc-name { font-weight: 500; font-size: 14px; margin-bottom: 4px; cursor: pointer; }
+  .doc-meta { font-size: 11px; color: var(--muted); cursor: pointer; }
+
+  /* ── Main Layout ── */
+  .main-wrapper {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; position: relative;
+    padding: 0 24px;
+    width: 100%;
+    overflow-y: auto;
+  }
+  .main-wrapper.centered .content-container { justify-content: center; }
+  .main-wrapper.chatted .content-container { justify-content: flex-start; padding-bottom: 24px; }
+
+  .content-container { width: 100%; max-width: 800px; display: flex; flex-direction: column; }
+
+  /* Empty State */
+  .hero { text-align: center; margin-bottom: 40px; animation: fadeIn 0.8s ease; }
+  .hero h1 { font-size: 42px; font-weight: 400; letter-spacing: -0.02em; margin-bottom: 12px; }
+  .hero p { color: var(--muted); font-size: 16px; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+  /* Chat Area */
+  .chat-area {
+    width: 100%; max-width: 800px; margin: 0 auto;
+    display: none; flex-direction: column; gap: 32px;
+    padding: 24px 0 40px 0;
+  }
+  .chat-area::-webkit-scrollbar { display: none; }
+  .main-wrapper.chatted .chat-area { display: flex; }
+  .main-wrapper.chatted .hero { display: none; }
+
+  .msg { display: flex; gap: 16px; animation: msgFade 0.4s ease; }
+  @keyframes msgFade { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
+  
+  .avatar {
+    width: 28px; height: 28px; border-radius: 6px;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    font-size: 14px; border: 1px solid var(--border);
+  }
+  .msg.user .avatar { background: var(--surface-solid); }
+  .msg.ai .avatar { background: #fff; color: #000; border: none; }
+
+  .bubble { flex: 1; font-size: 15px; line-height: 1.7; color: var(--text); font-weight: 300; }
+  .msg.user .bubble { font-size: 18px; font-weight: 400; }
+  
+  .sources { margin-top: 16px; }
+  .source-chip {
+    display: inline-block; border: 1px solid var(--border); border-radius: 4px;
+    padding: 4px 8px; font-size: 12px; color: var(--muted); margin: 4px 4px 0 0;
+  }
+  
+  .chunks-toggle { font-size: 12px; color: var(--muted); cursor: pointer; margin-top: 12px; display: inline-block; border-bottom: 1px dashed var(--muted); }
+  .chunks-list { display: none; margin-top: 12px; }
+  .chunks-list.open { display: block; }
+  .chunk-item { background: rgba(255,255,255,0.02); border-left: 2px solid var(--border); padding: 12px; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+
+  .thinking { display: flex; gap: 6px; color: var(--muted); font-size: 14px; align-items: center; }
+  .dot-pulse { width: 4px; height: 4px; background: var(--muted); border-radius: 50%; animation: pulse 1.5s infinite; }
+  .dot-pulse:nth-child(2) { animation-delay: 0.2s; }
+  .dot-pulse:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes pulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
+
+  /* Search Box */
+  .search-container {
+    width: 100%; max-width: 800px;
+    background: var(--surface); backdrop-filter: blur(12px);
+    border: 1px solid var(--border); border-radius: 24px;
+    padding: 12px 16px; display: flex; gap: 12px; align-items: center;
+    box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+    transition: 0.3s;
+    position: sticky; bottom: 24px; margin-bottom: 24px; flex-shrink: 0;
+  }
+  .search-container:focus-within { border-color: rgba(255,255,255,0.3); }
+
+  #prompt {
+    flex: 1; background: transparent; border: none; outline: none;
+    color: var(--text); font-family: inherit; font-size: 16px;
+    resize: none; max-height: 200px; line-height: 1.5; padding: 4px 0;
+  }
+  #prompt::placeholder { color: var(--muted); }
+
+  .send-btn {
+    background: #fff; color: #000; width: 32px; height: 32px;
+    border-radius: 50%; border: none; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: 0.2s; flex-shrink: 0;
+  }
+  .send-btn:hover { transform: scale(1.05); }
+  .send-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+  /* Toasts */
+  .toast-container { position: fixed; bottom: 24px; right: 24px; z-index: 1000; display: flex; flex-direction: column; gap: 10px; }
+  .toast { background: var(--surface-solid); border: 1px solid var(--border); padding: 12px 16px; border-radius: 8px; font-size: 14px; animation: slideIn 0.3s ease; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+  @keyframes slideIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+
+  <!-- Header -->
+  <header class="header">
+    <button class="menu-btn" onclick="toggleDrawer()">☰</button>
+    <div class="header-center">
+      <span>DocRAG</span>
+      <span class="active-badge" id="active-project-label">default</span>
+    </div>
+    <button class="menu-btn" id="new-chat-btn" onclick="newChat()" title="Yeni Sohbet">✦</button>
+  </header>
+
+  <!-- Overlay & Drawer -->
+  <div class="drawer-overlay" id="drawer-overlay" onclick="toggleDrawer()"></div>
+  <aside class="drawer" id="drawer">
+    <div class="drawer-header">
+      <div class="drawer-title">Ayarlar & Projeler</div>
+      <button class="close-btn" onclick="toggleDrawer()">✕</button>
+    </div>
+
+    <div>
+      <div class="section-label">Sistem Durumu</div>
+      <div class="status-row">
+        <span><div class="dot" id="dot-qdrant"></div> Veritabanı</span>
+        <span id="badge-qdrant" style="color:var(--muted)">—</span>
+      </div>
+      <div class="status-row">
+        <span><div class="dot yellow" id="dot-docs"></div> Chunk Sayısı</span>
+        <span id="badge-docs" style="color:var(--muted)">—</span>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-label">Belge Yükle</div>
+      <input type="text" id="project-input" class="input-text" placeholder="Proje Adı (Örn: tez-1)" style="margin-bottom:12px;">
+      <div class="upload-zone" id="drop-zone">
+        <p style="font-size: 24px; margin:0 0 8px 0;">📂</p>
+        <p style="margin:0">Sürükle bırak veya tıkla</p>
+      </div>
+      <input type="file" id="file-input" multiple accept=".pdf,.docx,.doc,.md,.txt" style="display:none">
+      <div class="progress-bar" id="upload-progress-bar" style="display:none">
+        <div class="progress-fill" id="upload-progress-fill"></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-label">URL'den Yükle</div>
+      <div style="display:flex; gap:8px;">
+        <input type="text" id="url-input" class="input-text" placeholder="https://...">
+        <button class="btn btn-outline" style="width:auto" onclick="ingestURL()">Ekle</button>
+      </div>
+    </div>
+
+    <div style="flex:1">
+      <div class="section-label">Projeler</div>
+      <div class="doc-list" id="doc-list">
+        <div style="font-size:13px;color:var(--muted);">Henüz proje yok.</div>
+      </div>
+    </div>
+
+    <button class="btn btn-outline" onclick="resetCollection()" style="color:#f87171; border-color:rgba(248,113,113,0.3)">
+      Koleksiyonu Sıfırla
+    </button>
+  </aside>
+
+  <!-- Main View -->
+  <main class="main-wrapper centered" id="main-wrapper">
+    <div class="content-container" style="flex:1; display:flex; flex-direction:column; justify-content:center;">
+      
+      <!-- Initial Empty State -->
+      <div class="hero" id="hero">
+        <h1>Ne bilmek istiyorsunuz?</h1>
+        <p>Yüklediğiniz belgelerdeki bilgileri anında arayın ve özetleyin.</p>
+      </div>
+
+      <!-- Chat History -->
+      <div class="chat-area" id="chat-area"></div>
+      
+    </div>
+
+    <!-- Search Bar -->
+    <div class="search-container">
+      <textarea id="prompt" rows="1" placeholder="Sorunuzu buraya yazın..."></textarea>
+      <button class="send-btn" id="send-btn" onclick="sendQuery()">➔</button>
+    </div>
+  </main>
+
+  <div class="toast-container" id="toasts"></div>
+
+  <!-- File View Modal -->
+  <div class="drawer-overlay" id="file-modal-overlay" onclick="closeFileModal()"></div>
+  <div class="modal" id="file-modal">
+    <div class="drawer-header">
+      <div class="drawer-title" id="file-modal-title">Dosya İçeriği</div>
+      <button class="close-btn" onclick="closeFileModal()">✕</button>
+    </div>
+    <div id="file-modal-content" style="white-space: pre-wrap; font-size: 13px; color: var(--muted); margin-top: 16px; line-height: 1.6; user-select: text;"></div>
+  </div>
+
+<script>
+const API = 'http://localhost:8000';
+let isLoading = false;
+let activeProject = "default";
+
+// ── Chat History (localStorage) ───────────────────────────────────────────────
+// Structure: { [project_id]: [ {role, content, sources?, chunks?}, ... ] }
+
+function _storageKey(proj) { return `docrag_chat_${proj}`; }
+
+function loadHistory(proj) {
+  try {
+    return JSON.parse(localStorage.getItem(_storageKey(proj)) || '[]');
+  } catch { return []; }
+}
+
+function saveHistory(proj, history) {
+  try {
+    // Keep last 40 turns per project to avoid localStorage bloat
+    const trimmed = history.slice(-40);
+    localStorage.setItem(_storageKey(proj), JSON.stringify(trimmed));
+  } catch(e) { console.warn('localStorage save failed:', e); }
+}
+
+function pushToHistory(proj, turn) {
+  const h = loadHistory(proj);
+  h.push(turn);
+  saveHistory(proj, h);
+}
+
+function renderHistory(proj) {
+  const chat = document.getElementById('chat-area');
+  const wrapper = document.getElementById('main-wrapper');
+  const history = loadHistory(proj);
+
+  if (history.length === 0) {
+    chat.innerHTML = '';
+    wrapper.classList.remove('chatted');
+    wrapper.classList.add('centered');
+    return;
+  }
+
+  chat.innerHTML = '';
+  wrapper.classList.remove('centered');
+  wrapper.classList.add('chatted');
+
+  for (const turn of history) {
+    if (turn.role === 'user') {
+      appendMsgStatic('user', turn.content);
+    } else if (turn.role === 'assistant') {
+      appendMsgStatic('ai', turn.content, turn.sources, turn.chunks);
+    }
+  }
+  wrapper.scrollTop = wrapper.scrollHeight;
+}
+
+function newChat() {
+  saveHistory(activeProject, []);
+  const chat = document.getElementById('chat-area');
+  chat.innerHTML = '';
+  const wrapper = document.getElementById('main-wrapper');
+  wrapper.classList.remove('chatted');
+  wrapper.classList.add('centered');
+  toast('Sohbet temizlendi', '');
+}
+
+// ── UI Toggles ────────────────────────────────────────────────────────────────
+function toggleDrawer() {
+  const drawer = document.getElementById('drawer');
+  const overlay = document.getElementById('drawer-overlay');
+  drawer.classList.toggle('open');
+  overlay.classList.toggle('open');
+}
+
+function selectProject(proj) {
+  activeProject = proj;
+  document.getElementById('active-project-label').textContent = proj;
+  document.getElementById('project-input').value = proj;
+  
+  document.querySelectorAll('.doc-item').forEach(el => {
+    if (el.dataset.proj === proj) el.classList.add('active');
+    else el.classList.remove('active');
+  });
+  
+  // Restore saved chat for this project
+  renderHistory(proj);
+  if(document.getElementById('drawer').classList.contains('open')) toggleDrawer();
+}
+
+const promptEl = document.getElementById('prompt');
+promptEl.addEventListener('input', () => {
+  promptEl.style.height = 'auto';
+  promptEl.style.height = Math.min(promptEl.scrollHeight, 200) + 'px';
+});
+promptEl.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendQuery(); }
+});
+
+// ── API / Status ──────────────────────────────────────────────────────────────
+async function fetchStatus() {
+  try {
+    const r = await fetch(`${API}/health`);
+    if (r.ok) {
+      document.getElementById('badge-qdrant').textContent = 'Aktif';
+      document.getElementById('dot-qdrant').className = 'dot green';
+    }
+  } catch {}
+  
+  try {
+    const r = await fetch(`${API}/collection`);
+    if (r.ok) {
+      const d = await r.json();
+      document.getElementById('badge-docs').textContent = (d.points_count ?? 0) + ' Chunk';
+      document.getElementById('dot-docs').className = 'dot ' + (d.points_count > 0 ? 'green' : 'yellow');
+    }
+  } catch {}
+  
+  try {
+    const r = await fetch(`${API}/documents`);
+    if (r.ok) {
+      const d = await r.json();
+      const list = document.getElementById('doc-list');
+      if (d.projects && d.projects.length > 0) {
+        list.innerHTML = d.projects.map(p => `
+          <div class="doc-item ${p.project_id === activeProject ? 'active' : ''}" data-proj="${p.project_id}">
+            <div onclick="selectProject('${p.project_id}')">
+              <div class="doc-name">${p.project_id}</div>
+              <div class="doc-meta">${p.files.length} Dosya · ${p.total_chunks} Chunk</div>
+            </div>
+            <div class="file-list" style="margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; display: ${p.project_id === activeProject ? 'block' : 'none'}">
+               ${p.files.map(f => `
+                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                   <span style="font-size:11px; color:var(--muted); max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${f.file_name}">${f.file_name}</span>
+                   <div style="display:flex; gap:6px;">
+                     <button onclick="viewFile('${p.project_id}', '${btoa(encodeURIComponent(f.file_id))}')" style="background:none;border:none;cursor:pointer;font-size:14px;" title="İçeriği Gör">👁️</button>
+                     <button onclick="deleteFile('${p.project_id}', '${btoa(encodeURIComponent(f.file_id))}')" style="background:none;border:none;cursor:pointer;font-size:14px;" title="Sil">🗑️</button>
+                   </div>
+                 </div>
+               `).join('')}
+            </div>
+          </div>
+        `).join('');
+        
+        if (!d.projects.find(x => x.project_id === activeProject) && d.projects.length > 0) {
+           selectProject(d.projects[0].project_id);
+        }
+      } else {
+        list.innerHTML = '<div style="font-size:13px;color:var(--muted);">Henüz proje yok.</div>';
+      }
+    }
+  } catch {}
+}
+fetchStatus();
+renderHistory(activeProject);
+setInterval(fetchStatus, 15000);
+
+// ── File Upload ───────────────────────────────────────────────────────────────
+const dropZone = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+
+dropZone.onclick = () => fileInput.click();
+fileInput.onchange = () => uploadFiles(fileInput.files);
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.style.borderColor = '#fff'; });
+dropZone.addEventListener('dragleave', () => dropZone.style.borderColor = 'var(--border)');
+dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.style.borderColor = 'var(--border)'; uploadFiles(e.dataTransfer.files); });
+
+async function uploadFiles(files) {
+  if (!files.length) return;
+  const bar = document.getElementById('upload-progress-bar');
+  const fill = document.getElementById('upload-progress-fill');
+  bar.style.display = 'block'; fill.style.width = '20%';
+
+  const projInput = document.getElementById('project-input').value.trim() || 'default';
+  const fd = new FormData();
+  for (const f of files) fd.append('files', f);
+  fd.append('project_id', projInput);
+
+  try {
+    fill.style.width = '50%';
+    const r = await fetch(`${API}/ingest/files`, { method: 'POST', body: fd });
+    const d = await r.json();
+    if (!r.ok) { toast('Yükleme başarısız', 'error'); bar.style.display='none'; return; }
+
+    fill.style.width = '70%';
+    toast(`İşleniyor: ${projInput}`, '');
+    pollJob(d.job_id, bar, fill, projInput);
+  } catch { toast('Sunucuya ulaşılamadı', 'error'); bar.style.display = 'none'; }
+}
+
+async function ingestURL() {
+  const url = document.getElementById('url-input').value.trim();
+  const projInput = document.getElementById('project-input').value.trim() || 'default';
+  if (!url) return;
+  
+  try {
+    const r = await fetch(`${API}/ingest/urls`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ urls: [url], project_id: projInput })
+    });
+    const d = await r.json();
+    if (!r.ok) { toast('Hata', 'error'); return; }
+    toast(`URL işleniyor`, '');
+    document.getElementById('url-input').value = '';
+    pollJob(d.job_id, null, null, projInput);
+  } catch { toast('Sunucuya ulaşılamadı', 'error'); }
+}
+
+function pollJob(jobId, bar, fill, projName) {
+  const interval = setInterval(async () => {
+    try {
+      const r = await fetch(`${API}/ingest/status/${jobId}`);
+      const d = await r.json();
+      if (d.status === 'running') {
+        if (fill) fill.style.width = '85%';
+      } else if (d.status === 'complete') {
+        clearInterval(interval);
+        if (bar) { fill.style.width = '100%'; setTimeout(() => { bar.style.display = 'none'; fill.style.width = '0%'; }, 1500); }
+        toast(`Başarılı: ${projName}`, 'success');
+        fetchStatus();
+        if (activeProject !== projName) selectProject(projName);
+      } else if (d.status === 'error') {
+        clearInterval(interval);
+        if (bar) bar.style.display = 'none';
+        toast('İşlem hatası', 'error');
+      }
+    } catch { clearInterval(interval); }
+  }, 3000);
+}
+
+async function sendQuery() {
+  const q = promptEl.value.trim();
+  if (!q || isLoading) return;
+  isLoading = true;
+  document.getElementById('send-btn').disabled = true;
+
+  // Change layout to chat mode
+  const wrapper = document.getElementById('main-wrapper');
+  wrapper.classList.remove('centered');
+  wrapper.classList.add('chatted');
+
+  // Save user turn to localStorage immediately
+  pushToHistory(activeProject, { role: 'user', content: q });
+  appendMsg('user', q);
+  promptEl.value = ''; promptEl.style.height = 'auto';
+
+  // Build conversation_history from localStorage (all turns except the one we just appended)
+  const fullHistory = loadHistory(activeProject);
+  // Last entry is the user message we just pushed — exclude it, send the rest
+  const historyToSend = fullHistory.slice(0, -1).map(t => ({ role: t.role, content: t.content }));
+
+  const aiMsgId = appendStreamingMsg();
+  let fullAnswer = '';
+  let finalSources = [];
+  let finalChunks = [];
+
+  try {
+    const res = await fetch(`${API}/query/stream`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        question: q,
+        project_id: activeProject,
+        conversation_history: historyToSend,
+      })
+    });
+    
+    if (!res.ok) {
+        throw new Error("Sunucuya ulaşılamadı");
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let lines = buffer.split('\n\n');
+      buffer = lines.pop(); // keep last incomplete chunk
+      
+      for (let line of lines) {
+        if (line.startsWith('data: ')) {
+          try {
+            const data = JSON.parse(line.substring(6));
+            if (data.type === 'metadata') {
+              finalSources = data.sources;
+              finalChunks = data.chunks;
+              updateStreamingMsgMetadata(aiMsgId, data.sources, data.chunks);
+            } else if (data.type === 'token') {
+              fullAnswer += data.content;
+              appendStreamingToken(aiMsgId, data.content);
+            } else if (data.type === 'error') {
+              appendStreamingToken(aiMsgId, `\n\n[Hata: ${data.content}]`);
+            }
+          } catch(e) {}
+        }
+      }
+    }
+
+    // Persist the completed AI answer to localStorage
+    if (fullAnswer) {
+      pushToHistory(activeProject, {
+        role: 'assistant',
+        content: fullAnswer,
+        sources: finalSources,
+        chunks: finalChunks,
+      });
+    }
+
+  } catch (e) {
+    appendStreamingToken(aiMsgId, '\n\n[Sunucuya bağlanılamadı.]');
+  }
+
+  isLoading = false;
+  document.getElementById('send-btn').disabled = false;
+  promptEl.focus();
+}
+
+// ── DOM Helpers ───────────────────────────────────────────────────────────────
+
+// Render a static (already-completed) message from history
+function appendMsgStatic(role, text, sources, chunks) {
+  const chat = document.getElementById('chat-area');
+  const div = document.createElement('div');
+  div.className = 'msg ' + role;
+
+  let metaHtml = '';
+  if (sources && sources.length) {
+    const srcChips = [...new Set(sources)].map(s =>
+      `<span class="source-chip">${s.split(/[\\/]/).pop()}</span>`).join('');
+    metaHtml += `<div class="sources">${srcChips}</div>`;
+  }
+  if (chunks && chunks.length) {
+    const chunksHtml = chunks.map(c => `
+      <div class="chunk-item">
+        <div style="font-size:11px;margin-bottom:4px;color:#fff">Skor: ${(c.rerank_score||c.score||0).toFixed(4)} · ${(c.source||'').split(/[\\/]/).pop()}</div>
+        ${escHtml((c.text||'').slice(0,300))}${(c.text||'').length>300?'...':''}
+      </div>`).join('');
+    metaHtml += `<div class="chunks-toggle" onclick="toggleChunks(this)">Bağlam Detaylarını Göster</div>
+      <div class="chunks-list">${chunksHtml}</div>`;
+  }
+
+  div.innerHTML = `
+    <div class="avatar">${role === 'user' ? 'U' : 'AI'}</div>
+    <div class="bubble" style="${role==='ai'?'width:100%':''}">${
+      role === 'user'
+        ? `<span style="font-size:18px;font-weight:400">${escHtml(text)}</span>`
+        : escHtml(text).replace(/\n/g,'<br>')
+    }<div id="meta-static-${Date.now()}">${metaHtml}</div></div>`;
+  chat.appendChild(div);
+}
+
+function appendMsg(role, text) {
+  const chat = document.getElementById('chat-area');
+  const div = document.createElement('div');
+  div.className = 'msg ' + role;
+  div.innerHTML = `
+    <div class="avatar">${role === 'user' ? 'U' : 'AI'}</div>
+    <div class="bubble">${escHtml(text)}</div>`;
+  chat.appendChild(div);
+  
+  // Scroll main wrapper
+  const wrapper = document.getElementById('main-wrapper');
+  wrapper.scrollTop = wrapper.scrollHeight;
+}
+
+let _msgId = 0;
+function appendStreamingMsg() {
+  const id = ++_msgId;
+  const chat = document.getElementById('chat-area');
+  const div = document.createElement('div');
+  div.className = 'msg ai'; div.id = 'msg-' + id;
+  
+  div.innerHTML = `
+    <div class="avatar">AI</div>
+    <div class="bubble" style="width:100%">
+      <div id="content-${id}" style="min-height:24px"><div class="thinking" id="think-${id}">Yanıt Düşünülüyor <div class="dot-pulse"></div><div class="dot-pulse"></div><div class="dot-pulse"></div></div></div>
+      <div id="meta-${id}"></div>
+    </div>`;
+  chat.appendChild(div);
+  
+  const wrapper = document.getElementById('main-wrapper');
+  wrapper.scrollTop = wrapper.scrollHeight;
+  return id;
+}
+
+function appendStreamingToken(id, token) {
+  const contentEl = document.getElementById('content-' + id);
+  const thinkEl = document.getElementById('think-' + id);
+  if (thinkEl) thinkEl.remove();
+  
+  const htmlToken = escHtml(token).replace(/\n/g, '<br>');
+  contentEl.innerHTML += htmlToken;
+  
+  const wrapper = document.getElementById('main-wrapper');
+  wrapper.scrollTop = wrapper.scrollHeight;
+}
+
+function updateStreamingMsgMetadata(id, sources, chunks) {
+  const metaEl = document.getElementById('meta-' + id);
+  
+  const srcChips = [...new Set(sources)].map(s =>
+    `<span class="source-chip">${s.split(/[\\/]/).pop()}</span>`).join('');
+    
+  const chunksHtml = chunks.map((c, i) => `
+    <div class="chunk-item">
+      <div style="font-size:11px; margin-bottom:4px; color:#fff">Skor: ${(c.rerank_score||c.score||0).toFixed(4)} · ${(c.source||'').split(/[\\/]/).pop()}</div>
+      ${escHtml((c.text||'').slice(0,300))}${c.text?.length>300?'...':''}
+    </div>`).join('');
+
+  metaEl.innerHTML = `
+    ${sources.length ? `<div class="sources">${srcChips}</div>` : ''}
+    ${chunks.length ? `
+    <div class="chunks-toggle" onclick="toggleChunks(this)">Bağlam Detaylarını Göster</div>
+    <div class="chunks-list">${chunksHtml}</div>` : ''}`;
+}
+
+function toggleChunks(el) {
+  const list = el.nextElementSibling;
+  list.classList.toggle('open');
+  el.textContent = list.classList.contains('open') ? 'Bağlam Detaylarını Gizle' : 'Bağlam Detaylarını Göster';
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function toast(msg, type='') {
+  const container = document.getElementById('toasts');
+  const el = document.createElement('div');
+  el.className = 'toast ' + type;
+  el.textContent = msg;
+  container.appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+
+async function resetCollection() {
+  if(!confirm("Tüm belgeler kalıcı olarak silinecek. Onaylıyor musunuz?")) return;
+  try {
+    const r = await fetch(`${API}/collection/reset`, { method: 'DELETE' });
+    if (r.ok) { toast('Koleksiyon sıfırlandı', 'success'); fetchStatus(); }
+    else { toast('Sıfırlama başarısız', 'error'); }
+  } catch { toast('Sunucuya ulaşılamadı', 'error'); }
+}
+
+async function deleteFile(projId, b64FileId) {
+  if(!confirm("Bu dosyayı silmek istediğinize emin misiniz?")) return;
+  const fileId = decodeURIComponent(atob(b64FileId));
+  try {
+    const r = await fetch(`${API}/collection/delete_file?project_id=${encodeURIComponent(projId)}&file_id=${encodeURIComponent(fileId)}`, { method: 'DELETE' });
+    if (r.ok) { toast('Dosya silindi', 'success'); fetchStatus(); }
+    else { toast('Silme işlemi başarısız', 'error'); }
+  } catch { toast('Sunucuya ulaşılamadı', 'error'); }
+}
+
+async function viewFile(projId, b64FileId) {
+  const fileId = decodeURIComponent(atob(b64FileId));
+  const modal = document.getElementById('file-modal');
+  const overlay = document.getElementById('file-modal-overlay');
+  const content = document.getElementById('file-modal-content');
+  const title = document.getElementById('file-modal-title');
+  
+  title.textContent = 'Yükleniyor...';
+  content.textContent = 'Dosya içeriği getiriliyor...';
+  modal.classList.add('open');
+  overlay.classList.add('open');
+  
+  try {
+    const r = await fetch(`${API}/documents/content?project_id=${encodeURIComponent(projId)}&file_id=${encodeURIComponent(fileId)}`);
+    const d = await r.json();
+    if (r.ok) {
+      title.textContent = fileId.split(/[\\/]/).pop();
+      content.textContent = d.content || 'İçerik bulunamadı veya boş.';
+    } else {
+      content.textContent = 'Hata: ' + (d.detail || 'Bilinmeyen hata');
+    }
+  } catch {
+    content.textContent = 'Sunucuya ulaşılamadı.';
+  }
+}
+
+function closeFileModal() {
+  document.getElementById('file-modal').classList.remove('open');
+  document.getElementById('file-modal-overlay').classList.remove('open');
+}
+</script>
+</body>
+</html>

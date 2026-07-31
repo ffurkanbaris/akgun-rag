@@ -1,0 +1,122 @@
+"""
+ARQ Worker
+==========
+Runs ingestion jobs as persistent, Redis-backed background tasks.
+
+Start the worker in a separate terminal:
+    python -m arq src.worker.WorkerSettings
+
+Or with auto-reload during development:
+    arq src.worker.WorkerSettings
+
+How it works:
+  1. FastAPI enqueues a job → stored in Redis.
+  2. This worker process picks it up → runs ingestion.
+  3. Result is saved back to Redis (ttl=24h).
+  4. FastAPI /ingest/status/{job_id} reads result from Redis.
+"""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from arq import ArqRedis
+from loguru import logger
+
+from src.config import get_settings
+from src.ingestion.pipeline import IngestionPipeline
+
+
+# ── Task Functions ─────────────────────────────────────────────────────────────
+
+async def run_ingestion(
+    ctx: Dict[str, Any],
+    job_id: str,
+    project_id: str,
+    sources: List[str],
+    reset_collection: bool,
+    tmp_dir: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    ARQ task: load → chunk → embed → upsert documents into Qdrant.
+
+    Args:
+        ctx:              ARQ context (contains shared pipeline instance).
+        job_id:           Unique job ID (for logging).
+        project_id:       Target project namespace in Qdrant.
+        sources:          List of file paths or URLs to ingest.
+        reset_collection: Drop and recreate the Qdrant collection first.
+        tmp_dir:          Temporary directory to delete after ingestion.
+
+    Returns:
+        Ingestion stats dict: {sources, pages_loaded, chunks_created, points_upserted}
+    """
+    logger.info(f"[job {job_id}] Starting ingestion: {len(sources)} source(s), project='{project_id}'")
+    try:
+        pipeline: IngestionPipeline = ctx["ingestion_pipeline"]
+        stats = pipeline.ingest(
+            sources=sources,
+            project_id=project_id,
+            reset_collection=reset_collection,
+        )
+        logger.info(f"[job {job_id}] Completed: {stats}")
+        return stats
+    except Exception as exc:
+        logger.error(f"[job {job_id}] Failed: {exc}")
+        raise  # ARQ will mark the job as failed and optionally retry
+    finally:
+        if tmp_dir:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+            logger.debug(f"[job {job_id}] Cleaned up tmp dir: {tmp_dir}")
+
+
+# ── Worker Lifecycle ───────────────────────────────────────────────────────────
+
+async def startup(ctx: Dict[str, Any]) -> None:
+    """
+    Called once when the worker process starts.
+    Heavy objects (pipeline, embedder, reranker) are loaded here
+    and reused across all jobs — no cold-start per job.
+    """
+    logger.info("ARQ worker starting up — loading ingestion pipeline...")
+    settings = get_settings()
+    ctx["ingestion_pipeline"] = IngestionPipeline(settings)
+    logger.info("ARQ worker ready.")
+
+
+async def shutdown(ctx: Dict[str, Any]) -> None:
+    """Called once when the worker process shuts down."""
+    logger.info("ARQ worker shutting down.")
+
+
+# ── Worker Settings ────────────────────────────────────────────────────────────
+
+class WorkerSettings:
+    """
+    ARQ worker configuration.
+
+    Run with:
+        python -m arq src.worker.WorkerSettings
+    """
+    from arq.connections import RedisSettings as _RedisSettings
+
+    # Task functions this worker can execute
+    functions = [run_ingestion]
+
+    # Lifecycle hooks
+    on_startup = startup
+    on_shutdown = shutdown
+
+    # Redis connection — must be a RedisSettings instance, NOT a classmethod
+    redis_settings = _RedisSettings.from_dsn(get_settings().redis_url)
+
+    # Job result TTL — keep results in Redis for 24 hours
+    keep_result = 60 * 60 * 24  # seconds
+
+    # Retry failed jobs up to 3 times with exponential backoff
+    max_tries = 3
+
+    # How many jobs this worker runs concurrently (GPU is single-threaded anyway)
+    max_jobs = 1
