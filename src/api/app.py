@@ -27,6 +27,7 @@ import tempfile
 import threading
 import zipfile
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List
 from uuid import UUID, uuid4
@@ -45,10 +46,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.models import (
     CapsuleCreate,
+    CapsuleRename,
     CapsuleResponse,
     ChunkResult,
     CollectionInfoResponse,
+    ConversationMessageCreate,
     HealthResponse,
+    IngestionProgress,
     IngestURLsRequest,
     ProjectCreate,
     ProjectResponse,
@@ -57,13 +61,15 @@ from src.api.models import (
     SourceResponse,
     SourceURLsRequest,
 )
-from src.api.rate_limit import enforce_limit
+from src.api.rate_limit import client_ip, enforce_limit
 from src.api.routers.auth import router as auth_router
 from src.auth.dependencies import get_current_user
 from src.config import get_settings
-from src.db.models import Project, Source, User
+from src.db.models import ConversationMessage, Project, Source, User
 from src.db.projects import ensure_owned_project, get_owned_project
 from src.db.session import AsyncSessionLocal, get_db
+from src.demo import select_demo_chunks
+from src.generation.llm import GeminiLLM
 from src.rag_pipeline import RAGPipeline
 from src.vectorstore.qdrant_store import QdrantStore
 
@@ -113,13 +119,13 @@ def _source_response(source: Source, capsule_key: str) -> SourceResponse:
 
 async def _capsule_responses(db: AsyncSession, owner_id: str) -> list[CapsuleResponse]:
     projects = list((await db.execute(
-        select(Project).where(Project.owner_id == owner_id).order_by(Project.created_at)
+        select(Project).where(Project.owner_id == owner_id, Project.deleted_at.is_(None)).order_by(Project.created_at)
     )).scalars())
     if not projects:
         return []
     project_by_id = {project.id: project for project in projects}
     sources = list((await db.execute(
-        select(Source).where(Source.capsule_id.in_(project_by_id)).order_by(Source.created_at)
+        select(Source).where(Source.capsule_id.in_(project_by_id), Source.deleted_at.is_(None)).order_by(Source.created_at)
     )).scalars())
     sources_by_capsule: dict[str, list[Source]] = {project.id: [] for project in projects}
     for source in sources:
@@ -152,7 +158,7 @@ async def _selected_source_filter(
         raise HTTPException(status_code=422, detail="Select at least one ready source before asking a question")
     selected_ids = [str(source_id) for source_id in selected_source_ids]
     selected_sources = list((await db.execute(
-        select(Source).where(Source.capsule_id == capsule.id, Source.id.in_(selected_ids))
+        select(Source).where(Source.capsule_id == capsule.id, Source.id.in_(selected_ids), Source.deleted_at.is_(None))
     )).scalars())
     if len(selected_sources) != len(set(selected_ids)):
         raise HTTPException(status_code=404, detail="One or more selected sources were not found in this capsule")
@@ -314,6 +320,8 @@ _STATUS_MAP = {
     JobStatus.not_found:  "not_found",
     JobStatus.deferred:   "queued",
 }
+_JOB_PROGRESS_PREFIX = "doc-rag:ingestion-progress:"
+_DEMO_HISTORY_LIMIT = 4
 
 
 async def _job_response(job: Job) -> Dict[str, Any]:
@@ -469,7 +477,7 @@ async def list_capsule_sources(
 ):
     capsule = await _require_owned_project(db, owner_id=current_user.id, project_key=capsule_id)
     sources = list((await db.execute(
-        select(Source).where(Source.capsule_id == capsule.id).order_by(Source.created_at)
+        select(Source).where(Source.capsule_id == capsule.id, Source.deleted_at.is_(None)).order_by(Source.created_at)
     )).scalars())
     return [_source_response(source, capsule.project_key) for source in sources]
 
@@ -493,14 +501,67 @@ async def delete_capsule(
             detail="A capsule cannot be deleted while sources are being processed",
         )
     try:
-        get_store().delete_by_project(project_id=capsule.project_key, user_id=current_user.id)
-        await db.delete(capsule)
+        capsule.deleted_at = datetime.now(timezone.utc)
         await db.commit()
     except Exception:
         await db.rollback()
         logger.exception("Could not delete capsule")
         raise HTTPException(status_code=500, detail="Could not delete capsule")
     return {"status": "ok", "capsule_id": capsule_id}
+
+
+@app.patch("/capsules/{capsule_id}", response_model=CapsuleResponse, tags=["Capsules"])
+async def rename_capsule(capsule_id: str, request: CapsuleRename, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    capsule = await _require_owned_project(db, owner_id=current_user.id, project_key=capsule_id)
+    capsule.name = request.name
+    await db.commit()
+    await db.refresh(capsule)
+    return CapsuleResponse(id=capsule.id, capsule_id=capsule.project_key, name=capsule.name)
+
+
+@app.post("/capsules/{capsule_id}/restore", tags=["Capsules"])
+async def restore_capsule(capsule_id: str, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    capsule = (await db.execute(select(Project).where(Project.owner_id == current_user.id, Project.project_key == capsule_id, Project.deleted_at.is_not(None)))).scalar_one_or_none()
+    if capsule is None:
+        raise HTTPException(status_code=404, detail="Deleted capsule not found")
+    capsule.deleted_at = None
+    await db.commit()
+    return {"status": "ok", "capsule_id": capsule_id}
+
+
+@app.get("/capsules/{capsule_id}/history", tags=["Conversations"])
+async def get_capsule_history(capsule_id: str, limit: int = Query(default=100, ge=1, le=200), current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    capsule = await _require_owned_project(db, owner_id=current_user.id, project_key=capsule_id)
+    messages = list((await db.execute(
+        select(ConversationMessage).where(ConversationMessage.user_id == current_user.id, ConversationMessage.capsule_id == capsule.id)
+        .order_by(ConversationMessage.created_at.desc()).limit(limit)
+    )).scalars())
+    return [
+        {"id": item.id, "role": item.role, "content": item.content, "sources": item.sources or [], "chunks": item.chunks or [], "timestamp": item.created_at.isoformat()}
+        for item in reversed(messages)
+    ]
+
+
+@app.post("/capsules/{capsule_id}/history", tags=["Conversations"])
+async def add_capsule_history(capsule_id: str, request: ConversationMessageCreate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    capsule = await _require_owned_project(db, owner_id=current_user.id, project_key=capsule_id)
+    message = ConversationMessage(
+        user_id=current_user.id, capsule_id=capsule.id, role=request.role, content=request.content,
+        sources=request.sources, chunks=[chunk.model_dump(mode="json") for chunk in request.chunks],
+    )
+    db.add(message)
+    await db.commit()
+    return {"id": message.id, "status": "ok"}
+
+
+@app.delete("/capsules/{capsule_id}/history", tags=["Conversations"])
+async def clear_capsule_history(capsule_id: str, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    capsule = await _require_owned_project(db, owner_id=current_user.id, project_key=capsule_id)
+    messages = list((await db.execute(select(ConversationMessage).where(ConversationMessage.user_id == current_user.id, ConversationMessage.capsule_id == capsule.id))).scalars())
+    for message in messages:
+        await db.delete(message)
+    await db.commit()
+    return {"status": "ok"}
 
 
 @app.get("/capsules/{capsule_id}/sources/{source_id}/content", tags=["Capsules"])
@@ -512,7 +573,7 @@ async def get_capsule_source_content(
 ):
     capsule = await _require_owned_project(db, owner_id=current_user.id, project_key=capsule_id)
     source = await db.get(Source, str(source_id))
-    if source is None or source.capsule_id != capsule.id:
+    if source is None or source.capsule_id != capsule.id or source.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Source not found")
     content = get_store().get_source_content_by_source_id(capsule.project_key, source.id, current_user.id)
     if not content:
@@ -529,18 +590,28 @@ async def delete_capsule_source(
 ):
     capsule = await _require_owned_project(db, owner_id=current_user.id, project_key=capsule_id)
     source = await db.get(Source, str(source_id))
-    if source is None or source.capsule_id != capsule.id:
+    if source is None or source.capsule_id != capsule.id or source.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Source not found")
     if source.status in {"queued", "processing"}:
         raise HTTPException(status_code=409, detail="A source cannot be deleted while it is being processed")
     try:
-        get_store().delete_by_source_id(capsule.project_key, source.id, current_user.id)
-        await db.delete(source)
+        source.deleted_at = datetime.now(timezone.utc)
         await db.commit()
     except Exception:
         await db.rollback()
         logger.exception("Could not delete capsule source")
         raise HTTPException(status_code=500, detail="Could not delete source")
+    return {"status": "ok", "source_id": str(source_id)}
+
+
+@app.post("/capsules/{capsule_id}/sources/{source_id}/restore", tags=["Capsules"])
+async def restore_capsule_source(capsule_id: str, source_id: UUID, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    capsule = await _require_owned_project(db, owner_id=current_user.id, project_key=capsule_id)
+    source = await db.get(Source, str(source_id))
+    if source is None or source.capsule_id != capsule.id or source.deleted_at is None:
+        raise HTTPException(status_code=404, detail="Deleted source not found")
+    source.deleted_at = None
+    await db.commit()
     return {"status": "ok", "source_id": str(source_id)}
 
 
@@ -667,15 +738,21 @@ def list_documents(current_user: User = Depends(get_current_user)):
 
 
 @app.delete("/collection/reset", tags=["Collection"])
-def reset_collection(current_user: User = Depends(get_current_user)):
+async def reset_collection(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """
     Delete all document chunks owned by the current user.
     """
-    store = get_store()
     try:
-        store.delete_by_user(current_user.id)
-        return {"status": "ok", "message": f"User documents for '{current_user.email}' cleared."}
+        now = datetime.now(timezone.utc)
+        sources = list((await db.execute(
+            select(Source).join(Project).where(Project.owner_id == current_user.id, Project.deleted_at.is_(None), Source.deleted_at.is_(None))
+        )).scalars())
+        for source in sources:
+            source.deleted_at = now
+        await db.commit()
+        return {"status": "ok", "restored_until": "30 days", "sources_removed": len(sources)}
     except Exception:
+        await db.rollback()
         logger.exception("Could not reset user documents")
         raise HTTPException(status_code=500, detail="Could not reset documents")
 
@@ -803,7 +880,7 @@ async def _enqueue_ingestion(
     job_id = str(uuid4())
     job = await pool.enqueue_job(
         "run_ingestion",
-        job_id[:8],
+        job_id,
         project_id,
         sources,
         replace_project,
@@ -815,6 +892,11 @@ async def _enqueue_ingestion(
     if job is None:
         raise HTTPException(status_code=409, detail="An ingestion job with this ID already exists")
     await pool.setex(f"{_JOB_OWNER_PREFIX}{job_id}", _JOB_OWNER_TTL_SECONDS, user_id)
+    await pool.setex(
+        f"{_JOB_PROGRESS_PREFIX}{job_id}",
+        _JOB_OWNER_TTL_SECONDS,
+        json.dumps(IngestionProgress(stage="queued", percent=5, message="İşleme kuyruğa alındı").model_dump()),
+    )
     return job
 
 
@@ -1040,11 +1122,57 @@ async def ingest_status(
         raise HTTPException(status_code=404, detail="Ingestion job not found")
     job = Job(job_id_str, pool)
     response = await _job_response(job)
+    raw_progress = await pool.get(f"{_JOB_PROGRESS_PREFIX}{job_id_str}")
+    if isinstance(raw_progress, bytes):
+        raw_progress = raw_progress.decode("utf-8", errors="replace")
+    if raw_progress:
+        try:
+            response["progress"] = IngestionProgress.model_validate_json(raw_progress).model_dump()
+        except ValueError:
+            logger.warning(f"Ignoring malformed ingestion progress for job {job_id_str}")
+    if response["status"] in {"complete", "partial"}:
+        response["progress"] = IngestionProgress(stage="ready", percent=100, message="Kaynak sorgulamaya hazır").model_dump()
+    elif response["status"] in {"failed", "not_found"}:
+        response["progress"] = IngestionProgress(stage="failed", percent=100, message="Kaynak işlenemedi").model_dump()
     await _sync_sources_for_job(db, job_id_str, response)
     return response
 
 
 # ── Query ──────────────────────────────────────────────────────────────────────
+
+@app.post("/demo/query/stream", tags=["Demo"])
+async def demo_query_stream(request: QueryRequest, http_request: Request):
+    """Stream a rate-limited answer from a fixed public corpus without persisting visitor data."""
+    if not settings.demo_enabled:
+        raise HTTPException(status_code=404, detail="Demo is not available")
+    await enforce_limit(http_request, "demo-query", client_ip(http_request), settings.demo_query_rate_limit, 3600)
+    demo_chunks = select_demo_chunks(request.question)
+
+    def event_generator():
+        acquired = False
+        try:
+            acquired = _query_slots.acquire(timeout=settings.query_queue_timeout_seconds)
+            if not acquired:
+                yield f"data: {json.dumps({'type': 'error', 'content': 'Demo is busy; retry shortly'})}\n\n"
+                return
+            llm = GeminiLLM(settings)
+            used_chunks, _ = llm.prepare_context(demo_chunks)
+            yield f"data: {json.dumps({'type': 'metadata', 'sources': llm.extract_sources(used_chunks), 'chunks': used_chunks})}\n\n"
+            history = [turn.model_dump() for turn in (request.conversation_history or [])[-_DEMO_HISTORY_LIMIT:]]
+            for token in llm.stream(question=request.question, context_chunks=used_chunks, conversation_history=history):
+                yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
+        except Exception:
+            logger.exception("Demo query failed")
+            yield f"data: {json.dumps({'type': 'error', 'content': 'Demo query failed'})}\n\n"
+        finally:
+            if acquired:
+                _query_slots.release()
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 @app.post("/query", response_model=QueryResponse, tags=["Query"])
 async def query(

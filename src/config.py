@@ -83,6 +83,8 @@ class Settings(BaseSettings):
     login_ip_rate_limit: int = Field(default=10, ge=1, le=100)
     login_email_rate_limit: int = Field(default=5, ge=1, le=100)
     query_rate_limit: int = Field(default=12, ge=1, le=1000)
+    demo_enabled: bool = Field(default=True)
+    demo_query_rate_limit: int = Field(default=3, ge=1, le=100)
     ingestion_rate_limit: int = Field(default=6, ge=1, le=1000)
     upload_allowed_extensions: str = Field(default=".pdf,.docx,.md,.markdown,.txt,.text")
     upload_tmp_root: str = Field(default="./data/uploads")

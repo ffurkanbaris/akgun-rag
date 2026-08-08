@@ -8,6 +8,7 @@ let abortController = null;
 const MAX_HISTORY_TURNS = 50;
 let capsulesByKey = new Map();
 let selectedSourceIds = new Set();
+let demoHistory = [];
 
 function getCurrentUser() {
   return currentUser;
@@ -343,11 +344,23 @@ function selectProject(proj) {
   });
 
   renderHistory(proj);
+  hydrateHistory(proj);
 }
 
 function updateActiveSourceCount() {
   const label = document.getElementById('active-source-count');
   if (label) label.textContent = `${selectedSourceIds.size} kaynak aktif`;
+}
+
+function sourceStatusLabel(status) {
+  const labels = {
+    queued: 'Sırada',
+    processing: 'İşleniyor',
+    ready: 'Hazır',
+    partial: 'Kısmen hazır',
+    failed: 'Hata',
+  };
+  return labels[status] || status;
 }
 
 function toggleSource(sourceId, selected) {
@@ -386,6 +399,28 @@ function pushToHistory(proj, turn) {
   const history = loadHistory(proj);
   history.push(turn);
   saveHistory(proj, history);
+  persistHistoryTurn(proj, turn);
+}
+
+async function persistHistoryTurn(proj, turn) {
+  if (!getAuthToken() || !proj) return;
+  try {
+    await fetch(`${API}/capsules/${encodeURIComponent(proj)}/history`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() },
+      body: JSON.stringify({ role: turn.role, content: turn.content, sources: turn.sources || [], chunks: turn.chunks || [] }),
+    });
+  } catch {}
+}
+
+async function hydrateHistory(proj) {
+  if (!getAuthToken() || !proj) return;
+  try {
+    const response = await fetch(`${API}/capsules/${encodeURIComponent(proj)}/history`, { headers: authHeader() });
+    const history = await readResponseJson(response);
+    if (!response.ok || !Array.isArray(history)) return;
+    saveHistory(proj, history.map(turn => ({ ...turn, timestamp: new Date(turn.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) })));
+    if (proj === activeProject) renderHistory(proj);
+  } catch {}
 }
 
 function renderHistory(proj) {
@@ -415,6 +450,7 @@ function renderHistory(proj) {
 
 function newChat() {
   saveHistory(activeProject, []);
+  if (getAuthToken() && activeProject) fetch(`${API}/capsules/${encodeURIComponent(activeProject)}/history`, { method: 'DELETE', headers: authHeader() }).catch(() => {});
   document.getElementById('chat-stream').innerHTML = '';
   document.getElementById('hero').style.display = 'block';
   toast('Sohbet temizlendi', 'info');
@@ -602,7 +638,7 @@ async function fetchStatus() {
                 ${selectedSourceIds.has(source.id) ? 'checked' : ''}
                 onchange="toggleSource('${source.id}', this.checked)">
               <span class="file-item-name" title="${escHtml(source.display_name)}">${escHtml(source.display_name)}</span>
-              <span class="source-status">${escHtml(source.status)}</span>
+              <span class="source-status">${escHtml(sourceStatusLabel(source.status))}</span>
             </label>
             <div class="file-item-actions">
               <button class="file-btn" onclick="viewSource(decodeURIComponent(atob('${capsuleToken}')), '${source.id}')" title="İçeriği Gör">
@@ -621,6 +657,9 @@ async function fetchStatus() {
               <div class="project-name">${escHtml(capsule.name)}</div>
               <div class="project-meta">${capsule.ready_source_count}/${capsule.source_count} kaynak hazır</div>
             </div>
+            <button class="file-btn" onclick="event.stopPropagation(); renameCapsule(decodeURIComponent(atob('${capsuleToken}')), '${btoa(encodeURIComponent(capsule.name))}')" title="Kapsül adını değiştir">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </button>
           </div>
           <div class="project-files" style="display:${isActive ? 'flex' : 'none'}">${sources || '<span class="project-meta">Henüz kaynak eklenmedi.</span>'}</div>
         </div>`;
@@ -633,6 +672,17 @@ async function fetchStatus() {
   } catch {
     list.innerHTML = '<div style="font-size:12px;color:var(--danger);">Sunucuya ulaşılamadı.</div>';
   }
+}
+
+async function renameCapsule(capsuleId, encodedName) {
+  const name = prompt('Yeni kapsül adı:', decodeURIComponent(atob(encodedName)));
+  if (!name?.trim()) return;
+  const response = await fetch(`${API}/capsules/${encodeURIComponent(capsuleId)}`, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ name: name.trim() }),
+  });
+  if (!response.ok) { toast('Kapsül adı değiştirilemedi', 'error'); return; }
+  toast('Kapsül adı güncellendi', 'success');
+  await fetchStatus();
 }
 
 async function createProject(event) {
@@ -938,8 +988,9 @@ function pollJob(jobId, bar, fill, capsuleId) {
         toast(apiErrorMessage(data, 'İş durumu alınamadı'), 'error');
         return;
       }
+      updateIngestionStatus(data.progress);
       if (data.status === 'queued' || data.status === 'running') {
-        if (fill) fill.style.width = '85%';
+        if (fill) fill.style.width = `${data.progress?.percent || 85}%`;
         return;
       }
       clearInterval(interval);
@@ -955,11 +1006,86 @@ function pollJob(jobId, bar, fill, capsuleId) {
       } else {
         toast(data.error || 'Kaynak işlenemedi', 'error');
       }
+      setTimeout(() => updateIngestionStatus(null), 3500);
     } catch {
       clearInterval(interval);
       if (bar) bar.style.display = 'none';
     }
   }, 2500);
+}
+
+function updateIngestionStatus(progress) {
+  const status = document.getElementById('ingestion-status');
+  if (!progress) {
+    status.textContent = '';
+    status.classList.remove('visible');
+    return;
+  }
+  status.textContent = `%${progress.percent || 0} · ${progress.message || 'İşleniyor'}`;
+  status.classList.add('visible');
+}
+
+function startDemo() {
+  promptEl.value = 'Ortak çalışma saatleri hangi zaman aralığında?';
+  promptEl.focus();
+  toast('Örnek bilgi seti hazır. Soruyu göndererek yanıt kalitesini test edin.', 'info');
+}
+
+async function sendDemoQuery(question) {
+  isLoading = true;
+  updateSendBtnUI(true);
+  document.getElementById('hero').style.display = 'none';
+  const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  appendMsg('user', question, timeStr);
+  promptEl.value = ''; promptEl.style.height = 'auto';
+  const aiMsgId = appendStreamingMsg(timeStr);
+  let fullAnswer = '';
+  let finalSources = [];
+  let finalChunks = [];
+  abortController = new AbortController();
+
+  try {
+    const response = await fetch(`${API}/demo/query/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: abortController.signal,
+      body: JSON.stringify({ question, conversation_history: demoHistory.slice(-4) }),
+    });
+    if (!response.ok) throw new Error('Demo isteği başarısız');
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const events = buffer.split('\n\n');
+      buffer = events.pop();
+      for (const event of events) {
+        if (!event.startsWith('data: ')) continue;
+        const data = JSON.parse(event.substring(6));
+        if (data.type === 'metadata') {
+          finalSources = data.sources || [];
+          finalChunks = data.chunks || [];
+          updateStreamingMsgMetadata(aiMsgId, finalSources, finalChunks);
+        } else if (data.type === 'token') {
+          fullAnswer += data.content;
+          appendStreamingToken(aiMsgId, data.content);
+        } else if (data.type === 'error') {
+          throw new Error(data.content || 'Demo yanıtı alınamadı');
+        }
+      }
+    }
+    finalizeStreamingMsgMarkdown(aiMsgId, fullAnswer);
+    demoHistory = [...demoHistory, { role: 'user', content: question }, { role: 'assistant', content: fullAnswer }].slice(-4);
+  } catch (error) {
+    appendStreamingToken(aiMsgId, '\n\n[Demo yanıtı alınamadı.]');
+  } finally {
+    isLoading = false;
+    abortController = null;
+    updateSendBtnUI(false);
+    promptEl.focus();
+  }
 }
 
 function handleSendOrStop() {
@@ -982,15 +1108,7 @@ async function sendQuery() {
   const q = promptEl.value.trim();
   if (!q || isLoading) return;
   if (!getAuthToken() || !getCurrentUser()?.id) {
-    const stream = document.getElementById('chat-stream');
-    if (!stream.querySelector('[data-auth-required="true"]')) {
-      document.getElementById('hero').style.display = 'none';
-      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      appendMsg('ai', 'Soru sormak için lütfen önce giriş yapın veya yeni bir hesap oluşturun.', timeStr);
-      stream.lastElementChild.dataset.authRequired = 'true';
-    }
-    toast('Devam etmek için giriş yapın', 'warning');
-    openAuthModal();
+    await sendDemoQuery(q);
     return;
   }
   if (!activeProject || !capsulesByKey.has(activeProject)) {
@@ -1136,6 +1254,28 @@ function parseMarkdown(text) {
   return escHtml(text).replace(/\n/g, '<br>');
 }
 
+function citationLocation(chunk) {
+  if (chunk.page !== null && chunk.page !== undefined && chunk.page !== '' && Number.isFinite(Number(chunk.page))) {
+    return `Sayfa ${Number(chunk.page) + 1}`;
+  }
+  if (chunk.chunk_id !== null && chunk.chunk_id !== undefined && Number.isFinite(Number(chunk.chunk_id))) {
+    return `Parça ${Number(chunk.chunk_id) + 1}`;
+  }
+  return 'İlgili metin parçası';
+}
+
+function renderCitationCards(chunks) {
+  return chunks.map(chunk => {
+    const source = (chunk.source || 'Bilinmeyen kaynak').split(/[\\/]/).pop();
+    const score = Number(chunk.rerank_score ?? chunk.score ?? 0).toFixed(3);
+    const excerpt = (chunk.text || '').slice(0, 360);
+    return `<article class="citation-card">
+      <div><span class="citation-title">${escHtml(source)}</span><span class="citation-location">${escHtml(citationLocation(chunk))} · Güven ${score}</span></div>
+      <div class="citation-excerpt">${escHtml(excerpt)}${(chunk.text || '').length > 360 ? '...' : ''}</div>
+    </article>`;
+  }).join('');
+}
+
 function appendMsgStatic(role, text, sources, chunks, idx, timestamp) {
   const stream = document.getElementById('chat-stream');
   const div = document.createElement('div');
@@ -1150,16 +1290,12 @@ function appendMsgStatic(role, text, sources, chunks, idx, timestamp) {
     metaHtml += `<div class="sources-box">${srcChips}</div>`;
   }
   if (chunks && chunks.length) {
-    const chunksHtml = chunks.map(c => `
-      <div class="chunk-card">
-        <div class="chunk-card-header">Skor: ${(c.rerank_score||c.score||0).toFixed(4)} · ${escHtml((c.source||'').split(/[\\/]/).pop())}</div>
-        ${escHtml((c.text||'').slice(0,300))}${(c.text||'').length>300?'...':''}
-      </div>`).join('');
+    const chunksHtml = renderCitationCards(chunks);
     metaHtml += `<div class="chunks-btn" onclick="toggleChunks(this)">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-        Bağlam Detaylarını Göster (${chunks.length})
+        Alıntılar ve konumlar (${chunks.length})
       </div>
-      <div class="chunks-container">${chunksHtml}</div>`;
+      <div class="chunks-container citation-list">${chunksHtml}</div>`;
   }
 
   const timeHtml = timestamp ? `<span class="msg-timestamp">${timestamp}</span>` : '';
@@ -1256,20 +1392,16 @@ function updateStreamingMsgMetadata(id, sources, chunks) {
     return `<span class="source-tag" onclick="openFilePreviewFromTag('${escHtml(fileName)}')" title="İçeriği gör">${escHtml(fileName)}</span>`;
   }).join('');
 
-  const chunksHtml = chunks.map(c => `
-    <div class="chunk-card">
-      <div class="chunk-card-header">Skor: ${(c.rerank_score||c.score||0).toFixed(4)} · ${escHtml((c.source||'').split(/[\\/]/).pop())}</div>
-      ${escHtml((c.text||'').slice(0,300))}${c.text?.length>300?'...':''}
-    </div>`).join('');
+  const chunksHtml = renderCitationCards(chunks);
 
   metaEl.innerHTML = `
     ${sources.length ? `<div class="sources-box">${srcChips}</div>` : ''}
     ${chunks.length ? `
     <div class="chunks-btn" onclick="toggleChunks(this)">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-      Bağlam Detaylarını Göster (${chunks.length})
+      Alıntılar ve konumlar (${chunks.length})
     </div>
-    <div class="chunks-container">${chunksHtml}</div>` : ''}`;
+    <div class="chunks-container citation-list">${chunksHtml}</div>` : ''}`;
 }
 
 function toggleChunks(el) {

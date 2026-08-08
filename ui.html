@@ -70,6 +70,7 @@
             <button type="submit" class="btn btn-primary btn-block" id="project-create-btn">Kapsül oluştur</button>
           </form>
           <span class="field-help">Kaynaklarınızı konu veya çalışma alanına göre gruplayın.</span>
+          <span class="field-help"><strong>Kapsül</strong>, aynı konuya ait dosya ve web kaynaklarının çalışma alanıdır.</span>
         </div>
 
         <!-- Kaynak Ekle -->
@@ -88,6 +89,8 @@
           <div class="progress-bar" id="upload-progress-bar">
             <div class="progress-fill" id="upload-progress-fill"></div>
           </div>
+          <div class="ingestion-status" id="ingestion-status" role="status" aria-live="polite"></div>
+          <span class="field-help"><strong>Kaynak</strong>, bu kapsülde arama yapılacak tek bir dosya veya web sayfasıdır.</span>
         </div>
 
         <!-- URL Kaynağı -->
@@ -97,6 +100,7 @@
             <input type="url" id="url-input" class="input-field" placeholder="https://...">
             <button class="btn btn-outline" id="url-ingest-btn" style="flex-shrink:0" onclick="ingestURL()">Ekle</button>
           </div>
+          <span class="field-help">Genel HTML metin sayfaları alınır. Oturum isteyen veya yalnızca JavaScript ile oluşan sayfalar sınırlı desteklenir.</span>
         </div>
 
         <!-- Kapsüller -->
@@ -130,6 +134,11 @@
             <div class="feature-pill">Web bağlantıları</div>
             <div class="feature-pill">Hızlı RAG arama</div>
             <div class="feature-pill">Güvenli veri</div>
+          </div>
+          <div class="demo-panel" id="demo-panel">
+            <strong>Örnek bilgi setini deneyin</strong>
+            <span>Giriş yapmadan örnek çalışan rehberi üzerinde yanıt ve alıntı kalitesini test edebilirsiniz. Sorularınız kaydedilmez.</span>
+            <button class="btn btn-outline" type="button" onclick="startDemo()">Demoyu başlat</button>
           </div>
         </div>
 

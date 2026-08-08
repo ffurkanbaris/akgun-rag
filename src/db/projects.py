@@ -9,7 +9,11 @@ from src.db.models import Project
 
 async def get_owned_project(db: AsyncSession, *, owner_id: str, project_key: str) -> Project | None:
     result = await db.execute(
-        select(Project).where(Project.owner_id == owner_id, Project.project_key == project_key)
+        select(Project).where(
+            Project.owner_id == owner_id,
+            Project.project_key == project_key,
+            Project.deleted_at.is_(None),
+        )
     )
     return result.scalar_one_or_none()
 

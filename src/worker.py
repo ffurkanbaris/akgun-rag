@@ -18,6 +18,8 @@ How it works:
 
 from __future__ import annotations
 
+import asyncio
+import json
 import shutil
 import time
 from pathlib import Path
@@ -28,6 +30,17 @@ from loguru import logger
 
 from src.config import get_settings
 from src.ingestion.pipeline import IngestionPipeline
+
+_PROGRESS_PREFIX = "doc-rag:ingestion-progress:"
+_PROGRESS_TTL_SECONDS = 60 * 60 * 24
+
+
+async def _store_progress(ctx: Dict[str, Any], job_id: str, stage: str, percent: int, message: str) -> None:
+    redis = ctx.get("redis")
+    if redis is None:
+        return
+    payload = json.dumps({"stage": stage, "percent": percent, "message": message})
+    await redis.setex(f"{_PROGRESS_PREFIX}{job_id}", _PROGRESS_TTL_SECONDS, payload)
 
 
 def _safe_job_directory(value: str, upload_root: Path) -> Path:
@@ -93,16 +106,27 @@ async def run_ingestion(
                 raise ValueError("Worker jobs may only read files from their assigned upload directory")
 
         pipeline: IngestionPipeline = ctx["ingestion_pipeline"]
-        stats = pipeline.ingest(
+        loop = asyncio.get_running_loop()
+        await _store_progress(ctx, job_id, "extracting_text", 10, "İşleme hazırlanıyor")
+
+        def report(stage: str, percent: int, message: str) -> None:
+            asyncio.run_coroutine_threadsafe(
+                _store_progress(ctx, job_id, stage, percent, message), loop
+            )
+
+        stats = await asyncio.to_thread(
+            pipeline.ingest,
             sources=sources,
             project_id=project_id,
             user_id=user_id,
             reset_collection=reset_collection,
             source_id=source_id,
+            progress_callback=report,
         )
         logger.info(f"[job {job_id}] Completed: {stats}")
         return stats
     except Exception as exc:
+        await _store_progress(ctx, job_id, "failed", 100, "Kaynak işlenemedi")
         logger.error(f"[job {job_id}] Failed: {exc}")
         raise  # ARQ will mark the job as failed and optionally retry
     finally:

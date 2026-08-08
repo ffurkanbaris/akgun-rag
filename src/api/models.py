@@ -86,6 +86,10 @@ class CapsuleCreate(BaseModel):
     name: NonEmptyText = Field(max_length=255)
 
 
+class CapsuleRename(BaseModel):
+    name: NonEmptyText = Field(max_length=255)
+
+
 class SourceResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -173,6 +177,19 @@ class QueryResponse(BaseModel):
     answer: str
     sources: List[str]
     chunks: List[ChunkResult]
+
+
+class IngestionProgress(BaseModel):
+    stage: Literal["queued", "extracting_text", "chunking", "embedding", "indexing", "ready", "failed"]
+    percent: int = Field(ge=0, le=100)
+    message: str
+
+
+class ConversationMessageCreate(BaseModel):
+    role: Literal["user", "assistant"]
+    content: NonEmptyText = Field(max_length=20000)
+    sources: list[str] = Field(default_factory=list, max_length=50)
+    chunks: list[ChunkResult] = Field(default_factory=list, max_length=20)
 
 
 # ── Collection Info ────────────────────────────────────────────────────────────

@@ -13,7 +13,7 @@ Usage:
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Union
+from typing import Any, Callable, Dict, List, Union
 from uuid import uuid4
 
 from loguru import logger
@@ -54,7 +54,12 @@ class IngestionPipeline:
         user_id: str = "default",
         reset_collection: bool = False,
         source_id: str | None = None,
+        progress_callback: Callable[[str, int, str], None] | None = None,
     ) -> Dict[str, Any]:
+
+        def report(stage: str, percent: int, message: str) -> None:
+            if progress_callback is not None:
+                progress_callback(stage, percent, message)
 
         if not sources:
             raise ValueError("At least one source is required")
@@ -65,6 +70,7 @@ class IngestionPipeline:
         self._store.assert_embedding_model(self._settings.bge_model_name)
         if reset_collection:
             self._store.delete_by_project(project_id=project_id, user_id=user_id)
+        report("extracting_text", 20, "Metin çıkarılıyor")
         logger.info(f"Loading documents from {len(sources)} source(s)... [user={user_id}]")
         documents, source_results = self._loader_fn(
             [str(s) for s in sources],
@@ -84,6 +90,7 @@ class IngestionPipeline:
                 "source_results": source_results,
             }
 
+        report("chunking", 45, "Metin anlamlı parçalara ayrılıyor")
         logger.info("Chunking documents...")
         chunks = self._chunker.chunk_documents(documents)
         chunks_created = len(chunks)
@@ -102,6 +109,7 @@ class IngestionPipeline:
             }
 
         # 3. Embed chunks in batches
+        report("embedding", 65, f"{chunks_created} parça için embedding oluşturuluyor")
         logger.info(f"Embedding {chunks_created} chunks with BGE-M3...")
         texts = [c.page_content for c in chunks]
         ingestion_id = str(uuid4())
@@ -127,6 +135,7 @@ class IngestionPipeline:
             all_embeddings.extend(batch_embs)
 
         # 4. Upsert to Qdrant
+        report("indexing", 90, "Arama indeksine ekleniyor")
         logger.info("Upserting to Qdrant...")
         ids = self._store.upsert(
             texts=texts,
@@ -167,5 +176,6 @@ class IngestionPipeline:
             "sources_failed": sources_failed,
             "source_results": source_results,
         }
+        report("ready", 100, "Kaynak sorgulamaya hazır")
         logger.info(f"Ingestion complete: {stats}")
         return stats
