@@ -64,8 +64,16 @@ class Settings(BaseSettings):
     use_history_for_retrieval: bool = Field(default=True)
 
     # ── Chunking ──────────────────────────────────────────────────────────────
-    chunk_size: int = Field(default=512, ge=64, le=4096)
-    chunk_overlap: int = Field(default=50, ge=0, le=1024)
+    # ``chunk_*`` continues to name the searchable child chunks so existing
+    # deployments can migrate their environment files without a rename.
+    chunk_size: int = Field(default=384, ge=64, le=4096)
+    chunk_overlap: int = Field(default=46, ge=0, le=1024)
+    semantic_chunk_min_tokens: int = Field(default=128, ge=32, le=4096)
+    semantic_breakpoint_percentile: int = Field(default=90, ge=50, le=99)
+    parent_chunk_size: int = Field(default=1536, ge=128, le=8192)
+    parent_chunk_overlap: int = Field(default=184, ge=0, le=2048)
+    parent_retrieval_top_n: int = Field(default=4, ge=1, le=50)
+    llm_evidence_max_context_chars: int = Field(default=24000, ge=2000, le=200000)
 
     # ── API ───────────────────────────────────────────────────────────────────
     api_host: str = Field(default="0.0.0.0")
@@ -109,6 +117,10 @@ class Settings(BaseSettings):
     def validate_cross_field_settings(self) -> "Settings":
         if self.chunk_overlap >= self.chunk_size:
             raise ValueError("CHUNK_OVERLAP must be smaller than CHUNK_SIZE")
+        if self.semantic_chunk_min_tokens > self.chunk_size:
+            raise ValueError("SEMANTIC_CHUNK_MIN_TOKENS cannot exceed CHUNK_SIZE")
+        if self.parent_chunk_overlap >= self.parent_chunk_size:
+            raise ValueError("PARENT_CHUNK_OVERLAP must be smaller than PARENT_CHUNK_SIZE")
         if self.rerank_top_n > self.retrieval_top_k:
             raise ValueError("RERANK_TOP_N cannot exceed RETRIEVAL_TOP_K")
         if self.environment == "production":

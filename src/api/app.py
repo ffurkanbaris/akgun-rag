@@ -41,7 +41,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
 from qdrant_client import models as qdrant_models
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.models import (
@@ -65,10 +65,11 @@ from src.api.rate_limit import enforce_limit
 from src.api.routers.auth import router as auth_router
 from src.auth.dependencies import get_current_user
 from src.config import get_settings
-from src.db.models import ConversationMessage, Project, Source, User
+from src.db.models import ConversationMessage, ParentDocument, Project, Source, User
 from src.db.projects import ensure_owned_project, get_owned_project
 from src.db.session import AsyncSessionLocal, get_db
 from src.rag_pipeline import RAGPipeline
+from src.retrieval.parent_store import ParentDocumentStore
 from src.vectorstore.qdrant_store import QdrantStore
 
 # ── Settings ───────────────────────────────────────────────────────────────────
@@ -736,6 +737,10 @@ async def delete_project(
     try:
         store = get_store()
         store.delete_by_project(project_id=project_id, user_id=current_user.id)
+        await db.execute(delete(ParentDocument).where(
+            ParentDocument.project_id == project_id,
+            ParentDocument.user_id == current_user.id,
+        ))
         await db.delete(project)
         await db.commit()
     except Exception:
@@ -840,6 +845,11 @@ def delete_file(
     store = get_store()
     try:
         store.delete_by_document(project_id, file_id, user_id=current_user.id)
+        ParentDocumentStore().delete_by_document(
+            project_id=project_id,
+            document_id=file_id,
+            user_id=current_user.id,
+        )
         return {"status": "ok", "message": f"File '{file_id}' deleted from project '{project_id}'."}
     except Exception:
         logger.exception("Could not delete document")
@@ -1264,6 +1274,9 @@ async def query(
                 chunk_id=c.get("chunk_id"),
                 page=c.get("page"),
                 source_id=c.get("source_id"),
+                parent_id=c.get("parent_id"),
+                matched_child_text=c.get("matched_child_text"),
+                matched_child_id=c.get("matched_child_id"),
             )
             for c in result.get("chunks", [])
         ]
@@ -1331,6 +1344,9 @@ async def query_stream(
                             chunk_id=c.get("chunk_id"),
                             page=c.get("page"),
                             source_id=c.get("source_id"),
+                            parent_id=c.get("parent_id"),
+                            matched_child_text=c.get("matched_child_text"),
+                            matched_child_id=c.get("matched_child_id"),
                         ).model_dump()
                         for c in item["chunks"]
                     ]

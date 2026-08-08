@@ -73,6 +73,29 @@ class Source(Base):
     capsule = relationship("Project", back_populates="sources")
 
 
+class ParentDocument(Base):
+    """Durable large passage expanded after a small-vector retrieval hit."""
+
+    __tablename__ = "parent_documents"
+    __table_args__ = (
+        UniqueConstraint("parent_id", name="uq_parent_documents_parent_id"),
+    )
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    parent_id = Column(String(36), nullable=False, index=True)
+    user_id = Column(String(36), nullable=False, index=True)
+    project_id = Column(String(255), nullable=False, index=True)
+    source_id = Column(String(36), nullable=True, index=True)
+    document_id = Column(String(255), nullable=False, index=True)
+    ingestion_id = Column(String(36), nullable=False, index=True)
+    parent_index = Column(Integer, nullable=False)
+    source = Column(String(512), nullable=False)
+    page = Column(String(64), nullable=True)
+    start_index = Column(Integer, nullable=False, default=0)
+    text = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
 class ConversationMessage(Base):
     """Durable chat turn scoped to one user and capsule."""
 

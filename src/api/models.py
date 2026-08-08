@@ -169,6 +169,9 @@ class ChunkResult(BaseModel):
     chunk_id: Optional[int] = None
     page: Optional[Any] = None
     source_id: Optional[str] = None
+    parent_id: Optional[str] = None
+    matched_child_text: Optional[str] = None
+    matched_child_id: Optional[str] = None
 
 
 class QueryResponse(BaseModel):

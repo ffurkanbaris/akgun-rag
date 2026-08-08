@@ -23,6 +23,7 @@ from src.config import Settings, get_settings
 from src.embeddings.bge_m3 import BGEM3Embedder
 from src.ingestion.chunker import DocumentChunker
 from src.ingestion.loader import load_sources_with_report
+from src.retrieval.parent_store import ParentDocumentStore
 from src.vectorstore.qdrant_store import QdrantStore
 
 
@@ -43,9 +44,10 @@ class IngestionPipeline:
     def __init__(self, settings: Settings | None = None) -> None:
         self._settings = settings or get_settings()
         self._loader_fn = load_sources_with_report
-        self._chunker = DocumentChunker(self._settings)
         self._embedder = BGEM3Embedder(self._settings)
+        self._chunker = DocumentChunker(self._settings, embedder=self._embedder)
         self._store = QdrantStore(self._settings)
+        self._parent_store = ParentDocumentStore()
 
     def ingest(
         self,
@@ -92,7 +94,8 @@ class IngestionPipeline:
 
         report("chunking", 45, "Metin anlamlı parçalara ayrılıyor")
         logger.info("Chunking documents...")
-        chunks = self._chunker.chunk_documents(documents)
+        chunking = self._chunker.chunk_with_parents(documents)
+        chunks = chunking.children
         chunks_created = len(chunks)
 
         if chunks_created == 0:
@@ -124,6 +127,18 @@ class IngestionPipeline:
             m["embedding_model"] = self._settings.bge_model_name
             metadatas.append(m)
 
+        # Parent passages are stored once in PostgreSQL. They are written before
+        # vectors so the following child upsert can never expose a parent_id
+        # that does not exist. Failed jobs merely leave unreferenced new rows;
+        # the next successful ingestion removes them as stale.
+        self._parent_store.upsert(
+            chunking.parents,
+            project_id=project_id,
+            user_id=user_id,
+            source_id=source_id,
+            ingestion_id=ingestion_id,
+        )
+
         batch_size = self._settings.embedding_batch_size
         all_embeddings = []
 
@@ -153,6 +168,12 @@ class IngestionPipeline:
                 document_id=document_id,
                 ingestion_id=ingestion_id,
             )
+            self._parent_store.delete_stale_document_parents(
+                project_id=project_id,
+                user_id=user_id,
+                document_id=document_id,
+                ingestion_id=ingestion_id,
+            )
         for document_id, source in {
             (str(meta["document_id"]), str(meta["source"])) for meta in metadatas
         }:
@@ -172,6 +193,7 @@ class IngestionPipeline:
             "sources": len(sources),
             "pages_loaded": pages_loaded,
             "chunks_created": chunks_created,
+            "parents_created": len(chunking.parents),
             "points_upserted": points_upserted,
             "sources_failed": sources_failed,
             "source_results": source_results,

@@ -34,6 +34,7 @@ from qdrant_client import models as qdrant_models
 
 from src.config import Settings, get_settings
 from src.generation.llm import GeminiLLM
+from src.retrieval.parent_store import ParentDocumentStore
 from src.retrieval.reranker import BGEReranker
 from src.retrieval.retriever import HybridRetriever
 
@@ -47,6 +48,7 @@ class RAGPipeline:
         self._settings = settings or get_settings()
         self._retriever = HybridRetriever(self._settings)
         self._reranker = BGEReranker(self._settings)
+        self._parent_store = ParentDocumentStore()
         self._llm = GeminiLLM(self._settings)
 
     def _validate_query_limits(self, question: str, top_k: int | None, top_n: int | None) -> tuple[int, int]:
@@ -99,6 +101,60 @@ class RAGPipeline:
             return question
         return f"Previous user question: {prior_user_turns[-1][-1500:]}\nCurrent question: {question}"
 
+    def _expand_parents(
+        self,
+        children: List[Dict[str, Any]],
+        *,
+        project_id: str,
+        user_id: str | None,
+    ) -> List[Dict[str, Any]]:
+        """Collapse ranked child hits into ordered, unique parent passages."""
+        if not children or not user_id:
+            return []
+        winners: list[Dict[str, Any]] = []
+        seen: set[str] = set()
+        for child in children:
+            parent_id = str(child.get("parent_id") or "")
+            if not parent_id or parent_id in seen:
+                continue
+            seen.add(parent_id)
+            winners.append(child)
+            if len(winners) >= self._settings.parent_retrieval_top_n:
+                break
+        parents = self._parent_store.fetch(
+            [str(item["parent_id"]) for item in winners],
+            project_id=project_id,
+            user_id=user_id,
+        )
+        expanded: list[Dict[str, Any]] = []
+        for evidence_rank, child in enumerate(winners, start=1):
+            parent = parents.get(str(child["parent_id"]))
+            if parent is None:
+                logger.warning(f"Parent passage missing for child hit {child.get('id')}")
+                continue
+            expanded.append({
+                **parent,
+                "score": child.get("score", 0.0),
+                "rerank_score": child.get("rerank_score"),
+                "evidence_rank": evidence_rank,
+                "chunk_id": child.get("chunk_id"),
+                "matched_child_text": child.get("text", ""),
+                "matched_child_id": child.get("id"),
+            })
+        return self._reorder_for_long_context(expanded)
+
+    @staticmethod
+    def _reorder_for_long_context(parents: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Put the strongest passages at prompt edges, not its middle.
+
+        Input is reranker order. Ranks 1, 3, ... occupy the leading edge and
+        ranks 2, 4, ... are placed in reverse at the trailing edge, yielding
+        ``1, 3, 4, 2`` for four passages.
+        """
+        leading = list(parents[::2])
+        trailing = list(reversed(parents[1::2]))
+        return [*leading, *trailing]
+
     def _retrieve_and_rerank(
         self,
         question: str,
@@ -117,11 +173,12 @@ class RAGPipeline:
             top_k=resolved_k,
             filter=final_filter,
         )
-        return self._reranker.rerank(
+        children = self._reranker.rerank(
             query=retrieval_question,
             candidates=candidates,
             top_n=resolved_n,
         )
+        return self._expand_parents(children, project_id=project_id, user_id=user_id)
 
     def query(
         self,

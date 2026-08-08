@@ -77,8 +77,10 @@ class GeminiLLM:
             source_name = html.escape(GeminiLLM._source_label(source), quote=True)
             page = chunk.get("page", "")
             page_label = f", page {page}" if page else ""
+            evidence_rank = chunk.get("evidence_rank")
+            rank_label = f' evidence_rank="{html.escape(str(evidence_rank), quote=True)}"' if evidence_rank else ""
             safe_text = str(chunk.get("text", "")).replace("</document>", "&lt;/document&gt;")
-            parts.append(f'<document id="{i}" source="{source_name}{page_label}">\n{safe_text}\n</document>')
+            parts.append(f'<document id="{i}" source="{source_name}{page_label}"{rank_label}>\n{safe_text}\n</document>')
         return "\n\n---\n\n".join(parts)
 
     @staticmethod
@@ -98,13 +100,30 @@ class GeminiLLM:
     _extract_sources = extract_sources
 
     def prepare_context(self, chunks: List[Dict[str, Any]]) -> tuple[List[Dict[str, Any]], str]:
-        """Pack ranked chunks without exceeding the configured prompt budget."""
+        """Pack focused evidence without exceeding either configured limit."""
+        budget = min(
+            self._settings.llm_evidence_max_context_chars,
+            self._settings.llm_max_context_chars,
+        )
+        # Parent passages arrive in edge-aware prompt order. Admit them by
+        # reranker evidence rank first, then restore that deliberate order so
+        # a large middle passage cannot evict a stronger trailing passage.
+        if any(chunk.get("evidence_rank") is not None for chunk in chunks):
+            admitted: list[Dict[str, Any]] = []
+            for chunk in sorted(chunks, key=lambda item: int(item.get("evidence_rank", 10**9))):
+                candidate_context = self._format_context([*admitted, chunk])
+                if len(candidate_context) <= budget:
+                    admitted.append(chunk)
+            admitted_ids = {id(chunk) for chunk in admitted}
+            selected = [chunk for chunk in chunks if id(chunk) in admitted_ids]
+            return selected, self._format_context(selected)
+
         selected: List[Dict[str, Any]] = []
         context = ""
         for chunk in chunks:
             candidate_chunks = [*selected, chunk]
             candidate_context = self._format_context(candidate_chunks)
-            if len(candidate_context) > self._settings.llm_max_context_chars:
+            if len(candidate_context) > budget:
                 break
             selected = candidate_chunks
             context = candidate_context

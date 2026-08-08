@@ -138,6 +138,8 @@ services:
       - hf_cache:/app/.cache/huggingface
       - ingestion_uploads:/var/lib/doc-rag/uploads
       - ./ui.html:/app/ui.html
+      - ./static:/app/static
+      - ./src:/app/src
     depends_on:
       qdrant:
         condition: service_healthy
@@ -184,6 +186,7 @@ services:
     volumes:
       - hf_cache:/app/.cache/huggingface
       - ingestion_uploads:/var/lib/doc-rag/uploads
+      - ./src:/app/src
     depends_on:
       qdrant:
         condition: service_healthy

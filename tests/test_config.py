@@ -9,6 +9,20 @@ def test_chunk_overlap_must_be_smaller_than_chunk_size():
         Settings(_env_file=None, chunk_size=128, chunk_overlap=128)
 
 
+def test_parent_overlap_and_semantic_minimum_are_validated():
+    with pytest.raises(ValidationError, match="PARENT_CHUNK_OVERLAP"):
+        Settings(_env_file=None, parent_chunk_size=128, parent_chunk_overlap=128)
+    with pytest.raises(ValidationError, match="SEMANTIC_CHUNK_MIN_TOKENS"):
+        Settings(_env_file=None, chunk_size=128, semantic_chunk_min_tokens=129)
+
+
+def test_default_overlap_is_twelve_percent_for_child_and_parent_passages():
+    settings = Settings(_env_file=None)
+    assert settings.chunk_overlap == 46
+    assert settings.parent_chunk_overlap == 184
+    assert settings.parent_retrieval_top_n == 4
+
+
 def test_production_rejects_default_secret():
     with pytest.raises(ValidationError, match="JWT_SECRET_KEY"):
         Settings(

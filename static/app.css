@@ -758,64 +758,100 @@
   .source-tag {
     font-family: 'JetBrains Mono', monospace;
     font-size: 11px;
-    background: var(--surface-1);
-    border: 1px solid var(--border);
+    background: var(--accent-dim);
+    border: 1px solid rgba(194, 94, 0, 0.25);
     padding: 4px 10px;
-    border-radius: 6px;
-    color: var(--text-secondary);
+    border-radius: var(--radius-full);
+    color: var(--accent);
     cursor: pointer;
     transition: all var(--duration) var(--ease);
-    box-shadow: var(--shadow-sm);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
   .source-tag:hover {
     background: var(--accent);
     color: #ffffff;
     border-color: var(--accent);
+    transform: translateY(-1px);
+    box-shadow: 0 3px 8px var(--accent-glow);
   }
 
+  /* ── Alıntılar & Konumlar — Minimal Accordion ── */
   .chunks-btn {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text-muted);
-    cursor: pointer;
-    margin-top: 12px;
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    margin-top: 16px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    cursor: pointer;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    transition: color var(--duration) var(--ease);
   }
-  .chunks-btn:hover { color: var(--text); }
-  .chunks-btn svg { width: 14px; height: 14px; transition: transform var(--duration) var(--ease); }
+  .chunks-btn:hover { color: var(--accent); }
+  .chunks-btn.open { color: var(--accent); }
+  .chunks-btn svg {
+    width: 12px; height: 12px;
+    stroke-width: 2.5;
+    transition: transform var(--duration) var(--ease);
+    flex-shrink: 0;
+  }
   .chunks-btn.open svg { transform: rotate(180deg); }
 
   .chunks-container {
     display: none;
-    margin-top: 10px;
-    padding-top: 10px;
-    border-top: 1px solid var(--border);
+    margin-top: 12px;
+    padding: 0;
+    background: transparent;
+    border: none;
     flex-direction: column;
-    gap: 8px;
+    gap: 0;
   }
   .chunks-container.open { display: flex; }
 
   /* citation-list is only a style modifier, never sets display itself */
-  .citation-list { gap: 8px; margin-top: 12px; }
+  .citation-list { gap: 0; }
 
   .chunk-card {
-    background: var(--surface-1);
-    border: 1px solid var(--border);
-    padding: 12px;
-    border-radius: var(--radius-sm);
-    font-size: 12.5px;
-    line-height: 1.6;
-    color: var(--text-secondary);
-    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 11px 0 11px 14px;
+    border-left: 2px solid var(--border);
+    margin-bottom: 0;
+    transition: border-color var(--duration) var(--ease);
   }
+  .chunk-card:last-child { padding-bottom: 0; }
+  .chunk-card:hover { border-left-color: var(--accent); }
   .chunk-card-header {
     font-family: 'JetBrains Mono', monospace;
     font-size: 10px;
     color: var(--text-muted);
-    margin-bottom: 6px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
     text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .chunk-card-header::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+  .chunk-card-body {
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: var(--text-secondary);
+    font-style: italic;
   }
 
   /* ── Thinking Indicator ── */

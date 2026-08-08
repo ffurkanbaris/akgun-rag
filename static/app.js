@@ -1298,13 +1298,16 @@ function citationLocation(chunk) {
 }
 
 function renderCitationCards(chunks) {
-  return chunks.map(chunk => {
+  return chunks.map((chunk, i) => {
     const source = (chunk.source || 'Bilinmeyen kaynak').split(/[\\/]/).pop();
-    const score = Number(chunk.rerank_score ?? chunk.score ?? 0).toFixed(3);
-    const excerpt = (chunk.text || '').slice(0, 360);
-    return `<article class="citation-card">
-      <div><span class="citation-title">${escHtml(source)}</span><span class="citation-location">${escHtml(citationLocation(chunk))} · Güven ${score}</span></div>
-      <div class="citation-excerpt">${escHtml(excerpt)}${(chunk.text || '').length > 360 ? '...' : ''}</div>
+    const score = Number(chunk.rerank_score ?? chunk.score ?? 0);
+    const scoreLabel = score > 0 ? `${(score * 100).toFixed(0)}%` : null;
+    const location = citationLocation(chunk);
+    const excerpt = (chunk.text || '').slice(0, 300);
+    const overflow = (chunk.text || '').length > 300 ? '…' : '';
+    return `<article class="chunk-card">
+      <div class="chunk-card-header">${escHtml(source)}${scoreLabel ? ` <span style="font-weight:400;opacity:0.65">${scoreLabel}</span>` : ''}${location ? ` · ${escHtml(location)}` : ''}</div>
+      <div class="chunk-card-body">“${escHtml(excerpt)}${overflow}”</div>
     </article>`;
   }).join('');
 }
@@ -1324,9 +1327,10 @@ function appendMsgStatic(role, text, sources, chunks, idx, timestamp) {
   }
   if (chunks && chunks.length) {
     const chunksHtml = renderCitationCards(chunks);
-    metaHtml += `<button class="chunks-btn" type="button" data-action="toggle-citations">
+    metaHtml += `<button class="chunks-btn" type="button" data-action="toggle-citations" aria-expanded="false">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-        Alıntılar ve konumlar (${chunks.length})
+        Alıntılar ve konumlar
+        <span style="font-weight:400;opacity:0.7;font-size:10.5px;text-transform:none;letter-spacing:0">(${chunks.length})</span>
       </button>
       <div class="chunks-container citation-list">${chunksHtml}</div>`;
   }
@@ -1437,9 +1441,10 @@ function updateStreamingMsgMetadata(id, sources, chunks) {
   metaEl.innerHTML = `
     ${sources.length ? `<div class="sources-box">${srcChips}</div>` : ''}
     ${chunks.length ? `
-    <button class="chunks-btn" type="button" data-action="toggle-citations">
+    <button class="chunks-btn" type="button" data-action="toggle-citations" aria-expanded="false">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-      Alıntılar ve konumlar (${chunks.length})
+      Alıntılar ve konumlar
+      <span style="font-weight:400;opacity:0.7;font-size:10.5px;text-transform:none;letter-spacing:0">(${chunks.length})</span>
     </button>
     <div class="chunks-container citation-list">${chunksHtml}</div>` : ''}`;
 }

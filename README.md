@@ -14,7 +14,7 @@
 | **Async Background Jobs** | File uploads are immediately queued via ARQ + Redis; polling endpoint tracks progress |
 | **Multi-Project** | Each ingest call is namespaced by `project_id` — one collection, many projects |
 | **Chat UI** | Zero-dependency `ui.html` served at `/` — dark-mode streaming chat interface |
-| **Token-Based Chunking** | Chunk sizes are measured in BGE-M3 tokens, not characters — accurate for all languages |
+| **Semantic Small-to-Big Retrieval** | Search compact semantic children, rerank them, then send their larger parent passages to Gemini |
 | **CPU-Ready Containers** | Docker uses pinned CPU-only PyTorch wheels; local CUDA execution remains configurable |
 
 ---
@@ -62,7 +62,7 @@ File Upload / URL
 ARQ Job (Redis-backed)
     │
     ▼
-Load (PDF/DOCX/MD/TXT/URL) → Chunk (token-aware) → BGE-M3 Embed → Qdrant Upsert
+Load (PDF/DOCX/MD/TXT/URL) → Semantic children + parent passages → BGE-M3 child embed → Qdrant + PostgreSQL
 ```
 
 ---
@@ -78,7 +78,7 @@ Load (PDF/DOCX/MD/TXT/URL) → Chunk (token-aware) → BGE-M3 Embed → Qdrant U
 | **API** | [FastAPI](https://fastapi.tiangolo.com/) + [Uvicorn](https://www.uvicorn.org/) |
 | **Task Queue** | [ARQ](https://arq-docs.helpmanual.io/) (async Redis queue) + Redis 7 |
 | **Document Loading** | Direct pypdf, python-docx, text, requests, and BeautifulSoup integrations |
-| **Chunking** | LangChain `RecursiveCharacterTextSplitter` with token-based length function |
+| **Chunking** | BGE-M3 semantic boundaries with token-bounded child and parent passages |
 | **Config** | Pydantic `BaseSettings` — all settings from `.env` |
 
 ---
@@ -301,8 +301,14 @@ All settings are loaded from `.env` via Pydantic `BaseSettings`. Copy `.env.exam
 | `EMBEDDING_BATCH_SIZE` | `32` | Batch size for embedding during ingestion |
 | `RETRIEVAL_TOP_K` | `10` | Hybrid search candidate count |
 | `RERANK_TOP_N` | `5` | Chunks passed to LLM after reranking |
-| `CHUNK_SIZE` | `384` | **Tokens** per chunk (BGE-M3 tokenizer) |
-| `CHUNK_OVERLAP` | `32` | **Token** overlap between chunks |
+| `CHUNK_SIZE` | `384` | Maximum **tokens** in indexed semantic child chunks |
+| `SEMANTIC_CHUNK_MIN_TOKENS` | `128` | Minimum child size before a semantic boundary can split it |
+| `SEMANTIC_BREAKPOINT_PERCENTILE` | `90` | Adjacent-sentence distance percentile used as a semantic breakpoint |
+| `PARENT_CHUNK_SIZE` | `1536` | Maximum tokens in a retrieved parent passage |
+| `CHUNK_OVERLAP` | `46` | 12% continuity overlap between semantic child chunks |
+| `PARENT_CHUNK_OVERLAP` | `184` | 12% token overlap between parent passages |
+| `PARENT_RETRIEVAL_TOP_N` | `4` | Maximum distinct parent passages used as evidence |
+| `LLM_EVIDENCE_MAX_CONTEXT_CHARS` | `24000` | Focused evidence budget before the hard LLM context limit |
 | `API_HOST` | `0.0.0.0` | FastAPI bind host |
 | `API_PORT` | `8000` | FastAPI bind port |
 | `API_RELOAD` | `true` | Uvicorn hot reload (disable in production) |
@@ -314,7 +320,8 @@ All settings are loaded from `.env` via Pydantic `BaseSettings`. Copy `.env.exam
 
 - **Speed vs. quality**: `bge-reranker-base` (110M params) is ~5× faster than `bge-reranker-v2-m3` (568M params) with minimal quality loss.
 - **RETRIEVAL_TOP_K**: Smaller = faster reranking. 10–20 is a good balance; 50+ for highest recall.
-- **CHUNK_SIZE**: 256–512 tokens is the BGE-M3 sweet spot for retrieval. Larger chunks may hurt precision.
+- **CHUNK_SIZE**: 256–512 tokens is the BGE-M3 sweet spot for child retrieval. Parent passages preserve broader context without making the vector index less precise.
+- **Lost in the Middle**: The pipeline caps evidence at four parent passages and places the top reranked passages at opposite prompt edges, where long-context models attend most reliably.
 - **GPU VRAM**: BGE-M3 (FP16) ≈ 2.5 GB; bge-reranker-base ≈ 0.5 GB. Total ≈ 3 GB minimum.
 
 ---
