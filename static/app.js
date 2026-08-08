@@ -78,6 +78,69 @@ function authHeader() {
   return token ? { 'Authorization': `Bearer ${token}` } : {};
 }
 
+// ── apiFetch: Merkezi fetch wrapper (401 → otomatik token refresh) ────────────
+let _isRefreshing = false;
+let _refreshQueue = [];
+
+async function apiFetch(url, options = {}) {
+  const doFetch = () => fetch(url, { ...options, headers: { ...authHeader(), ...(options.headers || {}) } });
+  let response = await doFetch();
+
+  if (response.status === 401 && getCookie('doc_rag_csrf')) {
+    if (_isRefreshing) {
+      // Kuyrukta bekle
+      await new Promise((resolve, reject) => _refreshQueue.push({ resolve, reject }));
+      return doFetch();
+    }
+    _isRefreshing = true;
+    try {
+      const csrfToken = getCookie('doc_rag_csrf');
+      const refreshRes = await fetch(`${API}/auth/refresh`, { method: 'POST', headers: { 'X-CSRF-Token': csrfToken } });
+      if (refreshRes.ok) {
+        const data = await refreshRes.json();
+        accessToken = data.access_token;
+        currentUser = data.user;
+        updateAuthUI();
+        _refreshQueue.forEach(p => p.resolve());
+        _refreshQueue = [];
+        return doFetch();
+      } else {
+        // Token yenilemesi başarısız — oturumu kapat
+        _refreshQueue.forEach(p => p.reject());
+        _refreshQueue = [];
+        accessToken = null;
+        currentUser = null;
+        updateAuthUI();
+        toast('Oturum süresi doldu. Lütfen tekrar giriş yapın.', 'warning');
+        openAuthModal();
+      }
+    } catch {
+      _refreshQueue.forEach(p => p.reject());
+      _refreshQueue = [];
+    } finally {
+      _isRefreshing = false;
+    }
+  }
+  return response;
+}
+
+// ── Dark Mode ─────────────────────────────────────────────────────────────────
+function initDarkMode() {
+  const saved = localStorage.getItem('doc_rag_dark_mode');
+  if (saved === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+}
+
+function toggleDarkMode() {
+  const html = document.documentElement;
+  const isDark = html.getAttribute('data-theme') === 'dark';
+  html.setAttribute('data-theme', isDark ? 'light' : 'dark');
+  localStorage.setItem('doc_rag_dark_mode', isDark ? 'light' : 'dark');
+  const btn = document.getElementById('dark-mode-btn');
+  if (btn) btn.setAttribute('title', isDark ? 'Karanlık Mod' : 'Aydınlık Mod');
+}
+
+initDarkMode();
+
 function resetWorkspaceState() {
   if (abortController) abortController.abort();
   abortController = null;
@@ -543,7 +606,7 @@ document.getElementById('project-form').addEventListener('submit', createProject
 document.getElementById('auth-form').addEventListener('submit', handleAuthSubmit);
 document.getElementById('source-filter').addEventListener('input', event => {
   sourceFilter = event.target.value.trim().toLocaleLowerCase('tr-TR');
-  fetchStatus();
+  renderCapsuleList();
 });
 document.getElementById('drop-zone').addEventListener('click', handleUploadZoneClick);
 document.getElementById('drop-zone').addEventListener('keydown', event => {
@@ -557,6 +620,7 @@ document.addEventListener('click', event => {
   if (!trigger) return;
   switch (trigger.dataset.action) {
     case 'toggle-sidebar': toggleSidebar(); break;
+    case 'toggle-dark-mode': toggleDarkMode(); break;
     case 'auth-button': handleAuthButtonClick(event); break;
     case 'new-chat': newChat(); break;
     case 'ingest-url': ingestURL(); break;
@@ -577,16 +641,23 @@ document.addEventListener('click', event => {
     case 'close-file': closeFileModal(); break;
     case 'view-source': viewSource(trigger.dataset.capsuleId, trigger.dataset.sourceId); break;
     case 'delete-source': deleteSource(trigger.dataset.capsuleId, trigger.dataset.sourceId); break;
+    case 'retry-source': retrySource(trigger.dataset.capsuleId, trigger.dataset.sourceId); break;
     case 'select-capsule': selectProject(trigger.dataset.capsuleId); break;
     case 'rename-capsule':
       event.stopPropagation();
       renameCapsule(trigger.dataset.capsuleId, trigger.dataset.capsuleName);
       break;
+    case 'delete-capsule':
+      event.stopPropagation();
+      deleteCapsule(trigger.dataset.capsuleId, trigger.dataset.capsuleName);
+      break;
     case 'preview-source': openFilePreviewFromTag(trigger.dataset.sourceName); break;
     case 'toggle-citations': toggleChunks(trigger); break;
     case 'copy-message': copyMessageText(decodeURIComponent(atob(trigger.dataset.message))); break;
     case 'delete-message': deleteMessageTurn(Number(trigger.dataset.historyIndex)); break;
+    case 'export-chat': exportChat(); break;
     case 'select-ready-sources': selectReadySources(); break;
+    case 'scroll-to-bottom': scrollToBottom(); break;
     default: break;
   }
 });
@@ -632,89 +703,24 @@ promptEl.addEventListener('keydown', e => {
   }
 });
 
-// ── Status & Projects Fetching ────────────────────────────────────────────────
-
-async function fetchStatusLegacy() {
-  const token = getAuthToken();
-  const list = document.getElementById('doc-list');
-
-  if (!token) {
-    list.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Projelerinizi görmek için lütfen giriş yapın.</div>';
-    return;
-  }
-
-  try {
-    const r = await fetch(`${API}/documents`, { headers: authHeader() });
-    if (r.ok) {
-      const d = await r.json();
-      if (d.projects && d.projects.length > 0) {
-        list.innerHTML = d.projects.map(p => `
-          <div class="project-card ${p.project_id === activeProject ? 'active' : ''}" data-proj="${escHtml(p.project_id)}">
-            <div class="project-header-row" data-legacy-action="select-project">
-              <div>
-                <div class="project-name">${escHtml(p.project_name || p.project_id)}</div>
-                <div class="project-meta">${p.files.length} Dosya · ${p.total_chunks} Chunk</div>
-              </div>
-            </div>
-            <div class="project-files" style="display:${p.project_id === activeProject ? 'flex' : 'none'}">
-              ${p.files.map(f => `
-                <div class="file-item">
-                  <span class="file-item-name" title="${escHtml(f.file_name)}">${escHtml(f.file_name)}</span>
-                  <div class="file-item-actions">
-                    <button class="file-btn" data-legacy-action="view-file" title="İçeriği Gör">
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                    </button>
-                    <button class="file-btn" data-legacy-action="delete-file" title="Sil">
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                    </button>
-                  </div>
-                </div>
-              `).join('')}
-            </div>
-          </div>
-        `).join('');
-
-        if (!d.projects.find(x => x.project_id === activeProject) && d.projects.length > 0) {
-          selectProject(d.projects[0].project_id);
-        }
-      } else {
-        list.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Henüz proje bulunmuyor.</div>';
-      }
-    }
-  } catch {}
+// ── Scroll-to-bottom tracking ─────────────────────────────────────────────────────────
+const mainConsole = document.getElementById('main-console');
+const scrollToBottomBtn = document.getElementById('scroll-to-bottom-btn');
+function scrollToBottom() {
+  mainConsole.scrollTo({ top: mainConsole.scrollHeight, behavior: 'smooth' });
 }
+let _scrollRaf = null;
+mainConsole.addEventListener('scroll', () => {
+  if (_scrollRaf) return;
+  _scrollRaf = requestAnimationFrame(() => {
+    _scrollRaf = null;
+    const nearBottom = mainConsole.scrollHeight - mainConsole.scrollTop - mainConsole.clientHeight < 120;
+    if (scrollToBottomBtn) scrollToBottomBtn.classList.toggle('visible', !nearBottom);
+  });
+});
 
-async function createProjectLegacy(e) {
-  e.preventDefault();
-  if (!getAuthToken()) {
-    toast('Proje oluşturmak için giriş yapın', 'warning');
-    openAuthModal();
-    return;
-  }
-  const idInput = document.getElementById('new-project-id');
-  const nameInput = document.getElementById('new-project-name');
-  const pId = idInput.value.trim();
-  const pName = nameInput.value.trim();
-  if (!pId) return;
 
-  try {
-    const r = await fetch(`${API}/projects`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeader() },
-      body: JSON.stringify({ project_id: pId, project_name: pName })
-    });
-    if (r.ok) {
-      toast(`Proje oluşturuldu: ${pName || pId}`, 'success');
-      idInput.value = ''; nameInput.value = '';
-      selectProject(pId);
-      fetchStatus();
-    } else {
-      const err = await r.json();
-      toast(err.detail || 'Proje oluşturulamadı', 'error');
-    }
-  } catch { toast('Sunucuya ulaşılamadı', 'error'); }
-}
-
+// ── Query Stream & Stop Logic ─────────────────────────────────────────────────
 async function fetchStatus() {
   const token = getAuthToken();
   const list = document.getElementById('doc-list');
@@ -757,54 +763,92 @@ async function fetchStatus() {
     }
     updateActiveSourceCount();
 
-    list.innerHTML = capsules.map(capsule => {
-      const isActive = capsule.capsule_id === activeProject;
-      const sources = (capsule.sources || []).filter(source => {
-        if (!sourceFilter || capsule.capsule_id !== activeProject) return true;
-        return (source.display_name + ' ' + sourceStatusLabel(source.status)).toLocaleLowerCase('tr-TR').includes(sourceFilter);
-      }).map(source => {
-        const selectable = source.status === 'ready' || source.status === 'partial';
-        return `
-          <div class="file-item">
-            <label class="source-row" title="${escHtml(source.status)}">
-              <input class="source-select" type="checkbox" ${selectable ? '' : 'disabled'}
-                ${selectedSourceIds.has(source.id) ? 'checked' : ''}
-                data-action="toggle-source" data-source-id="${source.id}">
-              <span class="file-item-name" title="${escHtml(source.display_name)}">${escHtml(source.display_name)}</span>
-              <span class="source-status ${escHtml(source.status)}" title="${escHtml(sourceStatusHint(source.status))}">${escHtml(sourceStatusLabel(source.status))}</span>
-            </label>
-            <div class="file-item-actions">
-              <button class="file-btn" type="button" data-action="view-source" data-capsule-id="${escHtml(capsule.capsule_id)}" data-source-id="${source.id}" title="İçeriği Gör">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-              </button>
-              <button class="file-btn" type="button" data-action="delete-source" data-capsule-id="${escHtml(capsule.capsule_id)}" data-source-id="${source.id}" title="Sil">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-              </button>
-            </div>
-          </div>`;
-      }).join('');
-      return `
-        <div class="project-card ${isActive ? 'active' : ''}" data-proj="${escHtml(capsule.capsule_id)}">
-          <div class="project-header-row" data-action="select-capsule" data-capsule-id="${escHtml(capsule.capsule_id)}">
-            <div>
-              <div class="project-name">${escHtml(capsule.name)}</div>
-              <div class="project-meta">${capsule.ready_source_count}/${capsule.source_count} kaynak hazır</div>
-            </div>
-            <button class="file-btn" type="button" data-action="rename-capsule" data-capsule-id="${escHtml(capsule.capsule_id)}" data-capsule-name="${encodeURIComponent(capsule.name)}" title="Kapsül adını değiştir">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-            </button>
-          </div>
-          <div class="project-files" style="display:${isActive ? 'flex' : 'none'}">${sources || '<span class="project-meta">Henüz kaynak eklenmedi.</span>'}</div>
-        </div>`;
-    }).join('');
-
     const activeCapsuleForHeader = capsulesByKey.get(activeProject);
     const activeName = activeCapsuleForHeader?.name || activeProject;
     document.getElementById('active-project-label').textContent = activeName;
     document.getElementById('project-input').value = activeName;
+
+    renderCapsuleList();
   } catch {
     list.innerHTML = '<div style="font-size:12px;color:var(--danger);">Sunucuya ulaşılamadı.</div>';
   }
+}
+
+function renderCapsuleList() {
+  const list = document.getElementById('doc-list');
+  if (!capsulesByKey.size) return;
+
+  const capsules = Array.from(capsulesByKey.values());
+
+  // Filter capsules by name or sources when search filter is active
+  const filtered = sourceFilter
+    ? capsules.filter(capsule => {
+        const nameMatch = capsule.name.toLocaleLowerCase('tr-TR').includes(sourceFilter);
+        const sourceMatch = (capsule.sources || []).some(s =>
+          (s.display_name + ' ' + sourceStatusLabel(s.status)).toLocaleLowerCase('tr-TR').includes(sourceFilter)
+        );
+        return nameMatch || sourceMatch;
+      })
+    : capsules;
+
+  if (!filtered.length) {
+    list.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Aramanızla eşleşen kapsül bulunamadı.</div>';
+    return;
+  }
+
+  list.innerHTML = filtered.map(capsule => {
+    const isActive = capsule.capsule_id === activeProject;
+    const sources = (capsule.sources || []).filter(source => {
+      if (!sourceFilter) return true;
+      return (source.display_name + ' ' + sourceStatusLabel(source.status)).toLocaleLowerCase('tr-TR').includes(sourceFilter);
+    }).map(source => {
+      const selectable = source.status === 'ready' || source.status === 'partial';
+      const isProcessing = source.status === 'processing' || source.status === 'queued';
+      const isFailed = source.status === 'failed';
+      const processingDot = isProcessing ? `<span class="source-processing-dot" title="İşleniyor"></span>` : '';
+      const retryBtn = isFailed ? `<button class="file-btn file-btn-warning" type="button" data-action="retry-source" data-capsule-id="${escHtml(capsule.capsule_id)}" data-source-id="${source.id}" title="Yeniden işle"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.25"/></svg></button>` : '';
+      return `
+        <div class="file-item">
+          <label class="source-row" title="${escHtml(source.status)}">
+            <input class="source-select" type="checkbox" ${selectable ? '' : 'disabled'}
+              ${selectedSourceIds.has(source.id) ? 'checked' : ''}
+              data-action="toggle-source" data-source-id="${source.id}">
+            ${processingDot}
+            <span class="file-item-name" title="${escHtml(source.display_name)}">${escHtml(source.display_name)}</span>
+            <span class="source-status ${escHtml(source.status)}" title="${escHtml(sourceStatusHint(source.status))}">${escHtml(sourceStatusLabel(source.status))}</span>
+          </label>
+          <div class="file-item-actions">
+            ${retryBtn}
+            <button class="file-btn" type="button" data-action="view-source" data-capsule-id="${escHtml(capsule.capsule_id)}" data-source-id="${source.id}" title="İçeriği Gör">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+            <button class="file-btn" type="button" data-action="delete-source" data-capsule-id="${escHtml(capsule.capsule_id)}" data-source-id="${source.id}" title="Kaynağı Sil">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            </button>
+          </div>
+        </div>`;
+    }).join('');
+    return `
+      <div class="project-card ${isActive ? 'active' : ''}" data-proj="${escHtml(capsule.capsule_id)}">
+        <div class="project-header-row" role="button" tabindex="0"
+          data-action="select-capsule" data-capsule-id="${escHtml(capsule.capsule_id)}"
+          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectProject('${escHtml(capsule.capsule_id)}');}">
+          <div>
+            <div class="project-name">${escHtml(capsule.name)}</div>
+            <div class="project-meta">${capsule.ready_source_count}/${capsule.source_count} kaynak hazır</div>
+          </div>
+          <div class="capsule-header-actions">
+            <button class="file-btn" type="button" data-action="rename-capsule" data-capsule-id="${escHtml(capsule.capsule_id)}" data-capsule-name="${encodeURIComponent(capsule.name)}" title="Kapsül adını değiştir">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </button>
+            <button class="file-btn file-btn-danger" type="button" data-action="delete-capsule" data-capsule-id="${escHtml(capsule.capsule_id)}" data-capsule-name="${encodeURIComponent(capsule.name)}" title="Kapsülü Sil">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="project-files" style="display:${isActive ? 'flex' : 'none'}">${sources || '<span class="project-meta">Henüz kaynak eklenmedi.</span>'}</div>
+      </div>`;
+  }).join('');
 }
 
 let capsuleRenameTarget = null;
@@ -884,7 +928,22 @@ async function initializeAuth() {
 syncSidebarForViewport();
 window.matchMedia('(max-width: 900px)').addEventListener('change', syncSidebarForViewport);
 initializeAuth();
-setInterval(fetchStatus, 20000);
+
+// ── Visibility-aware polling (sayfa arka plandayken duraklar) ─────────────────
+let _statusIntervalId = null;
+function startPolling() {
+  if (_statusIntervalId) return;
+  _statusIntervalId = setInterval(() => {
+    if (!document.hidden) fetchStatus();
+  }, 20000);
+}
+function stopPolling() {
+  if (_statusIntervalId) { clearInterval(_statusIntervalId); _statusIntervalId = null; }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopPolling(); else { startPolling(); fetchStatus(); }
+});
+startPolling();
 
 // ── File & URL Upload ─────────────────────────────────────────────────────────
 
@@ -932,103 +991,7 @@ function displaySelectedFiles(files) {
   }
 }
 
-async function uploadFilesLegacy(files) {
-  if (!files.length) return;
-  if (!getAuthToken()) {
-    toast('Belge yüklemek için lütfen önce giriş yapın', 'warning');
-    openAuthModal();
-    return;
-  }
 
-  const bar = document.getElementById('upload-progress-bar');
-  const fill = document.getElementById('upload-progress-fill');
-  bar.style.display = 'block'; fill.style.width = '20%';
-
-  const projInput = activeProject;
-  const fd = new FormData();
-  for (const f of files) fd.append('files', f);
-  fd.append('project_id', projInput);
-
-  try {
-    fill.style.width = '50%';
-    const r = await fetch(`${API}/ingest/files`, {
-      method: 'POST',
-      headers: authHeader(),
-      body: fd
-    });
-    const d = await r.json();
-    if (!r.ok) {
-      if (r.status === 401) { openAuthModal(); toast('Lütfen önce giriş yapın', 'warning'); }
-      else { toast('Yükleme başarısız', 'error'); }
-      bar.style.display = 'none'; return;
-    }
-
-    fill.style.width = '70%';
-    toast(`İşleniyor: ${projInput}`, 'info');
-    pollJob(d.job_id, bar, fill, projInput);
-  } catch { toast('Sunucuya ulaşılamadı', 'error'); bar.style.display = 'none'; }
-}
-
-async function ingestURLLegacy() {
-  if (!getAuthToken()) {
-    toast('URL eklemek için lütfen önce giriş yapın', 'warning');
-    openAuthModal();
-    return;
-  }
-
-  const urlInput = document.getElementById('url-input');
-  const btn = document.getElementById('url-ingest-btn');
-  const url = urlInput.value.trim();
-  const projInput = activeProject;
-  if (!url) return;
-
-  btn.disabled = true;
-  btn.innerText = '...';
-
-  try {
-    const r = await fetch(`${API}/ingest/urls`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeader() },
-      body: JSON.stringify({ urls: [url], project_id: projInput })
-    });
-    const d = await r.json();
-    if (!r.ok) {
-      if (r.status === 401) { openAuthModal(); toast('Lütfen önce giriş yapın', 'warning'); }
-      else { toast('Hata oluştu', 'error'); }
-      btn.disabled = false; btn.innerText = 'Ekle';
-      return;
-    }
-    toast('URL işleniyor', 'info');
-    urlInput.value = '';
-    pollJob(d.job_id, null, null, projInput);
-  } catch { toast('Sunucuya ulaşılamadı', 'error'); }
-  finally { btn.disabled = false; btn.innerText = 'Ekle'; }
-}
-
-function pollJobLegacy(jobId, bar, fill, projName) {
-  const interval = setInterval(async () => {
-    try {
-      const r = await fetch(`${API}/ingest/status/${jobId}`, { headers: authHeader() });
-      const d = await r.json();
-      if (d.status === 'running') {
-        if (fill) fill.style.width = '85%';
-      } else if (d.status === 'complete') {
-        clearInterval(interval);
-        if (bar) { fill.style.width = '100%'; setTimeout(() => { bar.style.display = 'none'; fill.style.width = '0%'; }, 1500); }
-        document.getElementById('selected-files-list').innerHTML = '';
-        toast(`Başarılı: ${projName}`, 'success');
-        fetchStatus();
-        if (activeProject !== projName) selectProject(projName);
-      } else if (d.status === 'error') {
-        clearInterval(interval);
-        if (bar) bar.style.display = 'none';
-        toast('İşlem hatası', 'error');
-      }
-    } catch { clearInterval(interval); }
-  }, 3000);
-}
-
-// ── Query Stream & Stop Logic ─────────────────────────────────────────────────
 
 async function uploadFiles(files) {
   if (!files?.length) return;
@@ -1443,8 +1406,15 @@ function appendStreamingToken(id, token) {
   const node = document.createTextNode(token);
   contentEl.appendChild(node);
 
-  const consoleEl = document.getElementById('main-console');
-  consoleEl.scrollTop = consoleEl.scrollHeight;
+  // RAF-throttled auto-scroll (only if user is near bottom)
+  if (!_scrollRaf) {
+    _scrollRaf = requestAnimationFrame(() => {
+      _scrollRaf = null;
+      const nearBottom = mainConsole.scrollHeight - mainConsole.scrollTop - mainConsole.clientHeight < 200;
+      if (nearBottom) mainConsole.scrollTop = mainConsole.scrollHeight;
+      if (scrollToBottomBtn) scrollToBottomBtn.classList.toggle('visible', !nearBottom);
+    });
+  }
 }
 
 function finalizeStreamingMsgMarkdown(id, fullText) {
@@ -1476,8 +1446,17 @@ function updateStreamingMsgMetadata(id, sources, chunks) {
 
 function toggleChunks(el) {
   const container = el.nextElementSibling;
-  container.classList.toggle('open');
-  el.classList.toggle('open', container.classList.contains('open'));
+  if (!container) return;
+  const isOpen = container.classList.contains('open');
+  if (isOpen) {
+    container.classList.remove('open');
+    el.classList.remove('open');
+    el.setAttribute('aria-expanded', 'false');
+  } else {
+    container.classList.add('open');
+    el.classList.add('open');
+    el.setAttribute('aria-expanded', 'true');
+  }
 }
 
 function openFilePreviewFromTag(fileName) {
@@ -1678,6 +1657,45 @@ async function viewFile(projId, b64FileId) {
   }
 }
 
+async function deleteCapsule(capsuleId, encodedName) {
+  if (!getAuthToken()) {
+    toast('Bu işlem için lütfen önce giriş yapın', 'warning');
+    openAuthModal();
+    return;
+  }
+  const name = decodeURIComponent(encodedName);
+  openActionConfirmModal({
+    title: 'Kapsülü sil',
+    message: `"${name}" kapsülü ve içindeki tüm kaynaklar kaldırılacak. Silinenleri Yönet ekranından geri yükleyebilirsiniz.`,
+    confirmLabel: 'Kapsülü sil',
+    onConfirm: () => deleteCapsuleConfirmed(capsuleId),
+  });
+}
+
+async function deleteCapsuleConfirmed(capsuleId) {
+  try {
+    const response = await fetch(
+      `${API}/capsules/${encodeURIComponent(capsuleId)}`,
+      { method: 'DELETE', headers: authHeader() }
+    );
+    const data = await readResponseJson(response);
+    if (!response.ok) {
+      toast(apiErrorMessage(data, 'Kapsül silinemedi'), 'error');
+      return;
+    }
+    if (activeProject === capsuleId) {
+      activeProject = 'default';
+      selectedSourceIds = new Set();
+      document.getElementById('chat-stream').innerHTML = '';
+      document.getElementById('hero').style.display = 'block';
+    }
+    await fetchStatus();
+    toast('Kapsül silindi. Silinenleri Yönet ekranından geri yükleyebilirsiniz.', 'success');
+  } catch {
+    toast('Sunucuya ulaşılamadı', 'error');
+  }
+}
+
 async function deleteSource(capsuleId, sourceId) {
   if (!getAuthToken()) {
     toast('Bu işlem için lütfen önce giriş yapın', 'warning');
@@ -1735,6 +1753,63 @@ async function viewSource(capsuleId, sourceId) {
   }
 }
 
+// ── Sohbet Export (Markdown) ───────────────────────────────────────────────────────
+function exportChat() {
+  const history = loadHistory(activeProject);
+  if (!history.length) {
+    toast('Dile getirecek sohbet geçmişi yok', 'warning');
+    return;
+  }
+  const capsule = capsulesByKey.get(activeProject);
+  const capsuleName = capsule?.name || activeProject;
+  const dateStr = new Date().toLocaleDateString('tr-TR');
+  let md = `# ${capsuleName} — Sohbet Geçmişi\n_Dışa aktarıldı: ${dateStr}_\n\n---\n\n`;
+  for (const turn of history) {
+    if (turn.role === 'user') {
+      md += `## 👤 Kullanıcı\n\n${turn.content}\n\n`;
+    } else if (turn.role === 'assistant') {
+      md += `## 🤖 DocRAG\n\n${turn.content}\n\n`;
+      if (turn.sources?.length) {
+        md += `**Kaynaklar:** ${[...new Set(turn.sources)].map(s => s.split(/[\\/]/).pop()).join(', ')}\n\n`;
+      }
+    }
+    md += '---\n\n';
+  }
+  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${capsuleName.replace(/[^a-z0-9ğüşöçı]/gi, '_')}_sohbet_${Date.now()}.md`;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('Sohbet geçmişi indirildi', 'success');
+}
+
+// ── Failed Kaynak Retry ────────────────────────────────────────────────────────────
+async function retrySource(capsuleId, sourceId) {
+  if (!getAuthToken()) {
+    toast('Bu işlem için lütfen önce giriş yapın', 'warning');
+    openAuthModal();
+    return;
+  }
+  try {
+    const response = await fetch(
+      `${API}/capsules/${encodeURIComponent(capsuleId)}/sources/${encodeURIComponent(sourceId)}/retry`,
+      { method: 'POST', headers: authHeader() }
+    );
+    const data = await readResponseJson(response);
+    if (!response.ok) {
+      toast(apiErrorMessage(data, 'Kaynak yeniden işlenemedi'), 'error');
+      return;
+    }
+    toast('Kaynak yeniden işlemeye alındı', 'info');
+    if (data.job_id) pollJob(data.job_id, null, null, capsuleId);
+    await fetchStatus();
+  } catch {
+    toast('Sunucuya ulaşılamadı', 'error');
+  }
+}
+
 Object.assign(window, {
   closeActionConfirmModal,
   closeAllModals,
@@ -1746,8 +1821,11 @@ Object.assign(window, {
   closeTrashModal,
   confirmResetCollection,
   createProject,
+  deleteCapsule,
+  deleteCapsuleConfirmed,
   deleteMessageTurn,
   deleteSource,
+  exportChat,
   handleAuthButtonClick,
   handleAuthSubmit,
   handleSendOrStop,
@@ -1758,11 +1836,15 @@ Object.assign(window, {
   openResetModal,
   openTrashModal,
   renameCapsule,
+  renderCapsuleList,
+  retrySource,
+  scrollToBottom,
   selectProject,
   setPrompt,
   submitCapsuleRename,
   switchAuthTab,
   toggleChunks,
+  toggleDarkMode,
   toggleSidebar,
   toggleSource,
   viewSource,

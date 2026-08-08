@@ -49,6 +49,38 @@
     --duration:        180ms;
   }
 
+  /* ═══ DARK MODE ═══ */
+  [data-theme="dark"] {
+    --bg:              #0f0e0c;
+    --surface-1:       #1a1814;
+    --surface-2:       #242018;
+    --surface-3:       #2e291f;
+    --surface-hover:   #352f23;
+
+    --accent:          #e07020;
+    --accent-hover:    #c25e00;
+    --accent-dim:      rgba(224, 112, 32, 0.12);
+    --accent-glow:     rgba(224, 112, 32, 0.25);
+
+    --success:         #66bb6a;
+    --success-dim:     rgba(102, 187, 106, 0.12);
+    --error:           #ef5350;
+    --error-dim:       rgba(239, 83, 80, 0.12);
+    --warning:         #ffa726;
+    --warning-dim:     rgba(255, 167, 38, 0.12);
+
+    --border:          #302b21;
+    --border-strong:   #403a2c;
+    --shadow-sm:       0 1px 2px rgba(0, 0, 0, 0.2);
+    --shadow-md:       0 4px 16px rgba(0, 0, 0, 0.3);
+    --shadow-lg:       0 12px 36px rgba(0, 0, 0, 0.4);
+
+    --text:            #f0ebe0;
+    --text-secondary:  #bdb6a8;
+    --text-muted:      #7a7265;
+    --text-inverse:    #0f0e0c;
+  }
+
   html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 
   body {
@@ -456,6 +488,30 @@
     white-space: nowrap;
   }
   .file-item-actions { display: flex; gap: 4px; }
+  .capsule-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .file-btn-danger { color: var(--error) !important; }
+  .file-btn-danger:hover { color: var(--error) !important; background: var(--error-dim) !important; }
+  .file-btn-warning { color: var(--warning) !important; }
+  .file-btn-warning:hover { color: var(--warning) !important; background: var(--warning-dim) !important; }
+
+  /* ── Processing Animation Dot ── */
+  .source-processing-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+    animation: sourcePulse 1.5s ease-in-out infinite;
+  }
+  @keyframes sourcePulse {
+    0%, 100% { opacity: 0.3; transform: scale(0.85); }
+    50% { opacity: 1; transform: scale(1.1); }
+  }
   .source-row { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
   .source-select { accent-color: var(--accent); width: 14px; height: 14px; flex: 0 0 auto; }
   .source-status { font-size: 10px; color: var(--text-muted); margin-left: auto; white-space: nowrap; }
@@ -740,6 +796,9 @@
     gap: 8px;
   }
   .chunks-container.open { display: flex; }
+
+  /* citation-list is only a style modifier, never sets display itself */
+  .citation-list { gap: 8px; margin-top: 12px; }
 
   .chunk-card {
     background: var(--surface-1);
@@ -1099,7 +1158,7 @@
 }
 .ingestion-status.visible { display: block; }
 
-.citation-list { display: grid; gap: 8px; margin-top: 12px; }
+.citation-list { gap: 8px; margin-top: 12px; }
 .citation-card {
   border-left: 3px solid var(--accent);
   background: var(--surface-2);
@@ -1109,6 +1168,46 @@
 .citation-title { color: var(--text); font-size: 12px; font-weight: 700; }
 .citation-location { color: var(--accent); font-size: 11px; font-weight: 600; margin-left: 6px; }
 .citation-excerpt { color: var(--text-secondary); font-size: 12px; line-height: 1.55; margin-top: 5px; }
+
+/* ── Scroll-to-bottom floating button ── */
+.scroll-to-bottom-btn {
+  position: fixed;
+  bottom: 130px;
+  right: 32px;
+  z-index: 100;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-full);
+  background: var(--surface-1);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-md);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px);
+  transition: opacity 200ms var(--ease), transform 200ms var(--ease);
+}
+.scroll-to-bottom-btn.visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+.scroll-to-bottom-btn:hover {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+.scroll-to-bottom-btn svg { width: 16px; height: 16px; stroke-width: 2.2; }
+
+/* ── Dark mode toggle icon swap ── */
+[data-theme="dark"] .icon-sun { display: block; }
+[data-theme="dark"] .icon-moon { display: none; }
+.icon-sun { display: none; }
+.icon-moon { display: block; }
 
 .sidebar-backdrop { display: none; }
 
