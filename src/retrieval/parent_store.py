@@ -3,18 +3,52 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from typing import Any, Iterable
 
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from src.config import Settings, get_settings
 from src.db.models import ParentDocument
-from src.db.session import AsyncSessionLocal
 from src.ingestion.chunker import ParentPassage
 
 
 class ParentDocumentStore:
     """Synchronous facade used by the existing worker and RAG thread pools."""
+
+    def __init__(self, settings: Settings | None = None) -> None:
+        self._settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def _session(self):
+        """Create an engine inside the caller's event loop and dispose it there.
+
+        Ingestion runs in ``asyncio.to_thread`` and uses ``asyncio.run`` for
+        this synchronous facade. The application's shared async engine belongs
+        to the API/worker loop, so reusing it here attaches asyncpg futures to
+        a closed loop on the next call. A short-lived engine keeps this bridge
+        loop-safe without touching request-session connections.
+        """
+        engine = create_async_engine(
+            self._settings.postgres_url,
+            echo=False,
+            future=True,
+            pool_pre_ping=True,
+        )
+        sessions = async_sessionmaker(
+            bind=engine,
+            class_=AsyncSession,
+            expire_on_commit=False,
+            autocommit=False,
+            autoflush=False,
+        )
+        try:
+            async with sessions() as session:
+                yield session
+        finally:
+            await engine.dispose()
 
     @staticmethod
     def _run(coro):
@@ -51,7 +85,7 @@ class ParentDocumentStore:
         ]
         if not rows:
             return
-        async with AsyncSessionLocal() as session:
+        async with self._session() as session:
             statement = insert(ParentDocument).values(rows)
             statement = statement.on_conflict_do_update(
                 index_elements=["parent_id"],
@@ -64,7 +98,7 @@ class ParentDocumentStore:
         self._run(self._upsert_async(parents, **kwargs))
 
     async def _delete_stale_async(self, *, project_id: str, user_id: str, document_id: str, ingestion_id: str) -> None:
-        async with AsyncSessionLocal() as session:
+        async with self._session() as session:
             await session.execute(delete(ParentDocument).where(
                 ParentDocument.project_id == project_id,
                 ParentDocument.user_id == user_id,
@@ -77,7 +111,7 @@ class ParentDocumentStore:
         self._run(self._delete_stale_async(**kwargs))
 
     async def _delete_document_async(self, *, project_id: str, user_id: str, document_id: str) -> None:
-        async with AsyncSessionLocal() as session:
+        async with self._session() as session:
             await session.execute(delete(ParentDocument).where(
                 ParentDocument.project_id == project_id,
                 ParentDocument.user_id == user_id,
@@ -91,7 +125,7 @@ class ParentDocumentStore:
     async def _fetch_async(self, parent_ids: list[str], *, project_id: str, user_id: str) -> dict[str, dict[str, Any]]:
         if not parent_ids:
             return {}
-        async with AsyncSessionLocal() as session:
+        async with self._session() as session:
             rows = (await session.execute(select(ParentDocument).where(
                 ParentDocument.parent_id.in_(parent_ids),
                 ParentDocument.project_id == project_id,
