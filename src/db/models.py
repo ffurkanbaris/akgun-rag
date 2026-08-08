@@ -88,19 +88,6 @@ class ConversationMessage(Base):
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
-class Invite(Base):
-    """One-time, email-bound invitation for private-beta registration."""
-
-    __tablename__ = "invites"
-
-    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    email = Column(String(255), index=True, nullable=False)
-    token_hash = Column(String(64), unique=True, index=True, nullable=False)
-    expires_at = Column(DateTime(timezone=True), nullable=False)
-    redeemed_at = Column(DateTime(timezone=True), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
-
-
 class RefreshToken(Base):
     """Hashed opaque refresh token. A session family is revoked on replay."""
 

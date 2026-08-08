@@ -29,7 +29,6 @@ class UserCreate(BaseModel):
     email: EmailStr = Field(..., description="User email address.")
     password: str = Field(..., min_length=8, max_length=72, description="Password (8-72 chars).")
     full_name: Optional[str] = Field(default=None, max_length=255, description="Full name of the user.")
-    invite_token: str = Field(..., min_length=32, max_length=256, description="One-time private-beta invitation token.")
 
     @field_validator("password")
     @classmethod

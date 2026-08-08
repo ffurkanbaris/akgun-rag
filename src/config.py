@@ -37,7 +37,6 @@ class Settings(BaseSettings):
     jwt_algorithm: Literal["HS256", "HS384", "HS512"] = Field(default="HS256")
     jwt_access_token_expire_minutes: int = Field(default=15, ge=5, le=1440)
     refresh_token_expire_days: int = Field(default=7, ge=1, le=30)
-    invite_expire_hours: int = Field(default=72, ge=1, le=168)
     jwt_issuer: str = Field(default="doc-rag")
     jwt_audience: str = Field(default="doc-rag-api")
 
@@ -83,8 +82,6 @@ class Settings(BaseSettings):
     login_ip_rate_limit: int = Field(default=10, ge=1, le=100)
     login_email_rate_limit: int = Field(default=5, ge=1, le=100)
     query_rate_limit: int = Field(default=12, ge=1, le=1000)
-    demo_enabled: bool = Field(default=True)
-    demo_query_rate_limit: int = Field(default=3, ge=1, le=100)
     ingestion_rate_limit: int = Field(default=6, ge=1, le=1000)
     upload_allowed_extensions: str = Field(default=".pdf,.docx,.md,.markdown,.txt,.text")
     upload_tmp_root: str = Field(default="./data/uploads")

@@ -1,3 +1,5 @@
+import { renderMarkdown } from './markdown.js';
+
 const API = window.location.origin;
 let activeProject = 'default';
 let isLoading = false;
@@ -8,7 +10,8 @@ let abortController = null;
 const MAX_HISTORY_TURNS = 50;
 let capsulesByKey = new Map();
 let selectedSourceIds = new Set();
-let demoHistory = [];
+let sourceFilter = '';
+const pendingHistoryDeletes = new Set();
 
 function getCurrentUser() {
   return currentUser;
@@ -59,14 +62,6 @@ function apiErrorMessage(payload, fallback = 'İşlem tamamlanamadı.') {
   return fallback;
 }
 
-// Configure Marked.js options
-if (window.marked) {
-  marked.setOptions({
-    gfm: true,
-    breaks: true,
-  });
-}
-
 // ── Auth Helpers ──────────────────────────────────────────────────────────────
 
 function getAuthToken() {
@@ -111,8 +106,7 @@ function updateAuthUI() {
   if (token && currentUser) {
     try {
       const user = currentUser;
-      authBtnText.innerHTML = `${escHtml(user.email)} <span style="opacity:0.6;margin-left:4px;" onclick="logoutUser(event)">[Çıkış]</span>`;
-      authBtnText.onclick = event => event.stopPropagation();
+      authBtnText.textContent = `${user.email} [Çıkış]`;
     } catch {
       authBtnText.innerText = 'Hesabım';
     }
@@ -126,6 +120,7 @@ function handleAuthButtonClick(event) {
   // available to anonymous visitors; the explicit [Çıkış] control handles logout.
   if (getAuthToken() && getCurrentUser()) {
     event.preventDefault();
+    logoutUser(event);
     return;
   }
   openAuthModal();
@@ -143,21 +138,55 @@ function logoutUser(e) {
   fetchStatus();
 }
 
-function openAuthModal() {
-  document.getElementById('auth-modal').classList.add('open');
+let activeModalId = null;
+let modalTrigger = null;
+let pendingConfirmation = null;
+
+function openModal(modalId, focusSelector = null) {
+  const modal = document.getElementById(modalId);
+  if (!modal) return;
+  if (!activeModalId) modalTrigger = document.activeElement;
+  if (activeModalId && activeModalId !== modalId) {
+    document.getElementById(activeModalId)?.classList.remove('open');
+  }
+  activeModalId = modalId;
+  modal.classList.add('open');
   document.getElementById('modal-overlay').classList.add('open');
+  const focusTarget = focusSelector ? modal.querySelector(focusSelector) : modal.querySelector('button, input, textarea, [tabindex]:not([tabindex="-1"])');
+  if (focusTarget) setTimeout(() => focusTarget.focus(), 0);
+}
+
+function closeModal(modalId, restoreFocus = true) {
+  document.getElementById(modalId)?.classList.remove('open');
+  if (activeModalId !== modalId) return;
+  activeModalId = null;
+  document.getElementById('modal-overlay').classList.remove('open');
+  if (restoreFocus && modalTrigger instanceof HTMLElement) modalTrigger.focus();
+  modalTrigger = null;
+}
+
+function closeAllModals() {
+  document.querySelectorAll('.auth-modal.open, .confirm-modal.open, .file-modal.open').forEach(modal => modal.classList.remove('open'));
+  activeModalId = null;
+  document.getElementById('modal-overlay').classList.remove('open');
+  if (modalTrigger instanceof HTMLElement) modalTrigger.focus();
+  modalTrigger = null;
+  pendingConfirmation = null;
+  capsuleRenameTarget = null;
+}
+
+function openAuthModal() {
   document.getElementById('auth-error-banner').classList.remove('visible');
+  openModal('auth-modal', '#auth-email');
 }
 
 function closeAuthModal() {
-  document.getElementById('auth-modal').classList.remove('open');
-  document.getElementById('modal-overlay').classList.remove('open');
   document.getElementById('auth-error-banner').classList.remove('visible');
+  closeModal('auth-modal');
 }
 
 function closeFileModal() {
-  document.getElementById('file-modal').classList.remove('open');
-  document.getElementById('modal-overlay').classList.remove('open');
+  closeModal('file-modal');
 }
 
 function openResetModal() {
@@ -166,26 +195,17 @@ function openResetModal() {
     openAuthModal();
     return;
   }
-  document.getElementById('reset-confirm-modal').classList.add('open');
-  document.getElementById('modal-overlay').classList.add('open');
   document.getElementById('reset-confirm-input').value = '';
+  openModal('reset-confirm-modal', '#reset-confirm-input');
 }
 
 function closeResetModal() {
-  document.getElementById('reset-confirm-modal').classList.remove('open');
-  document.getElementById('modal-overlay').classList.remove('open');
-}
-
-function closeAllModals() {
-  closeAuthModal();
-  closeFileModal();
-  closeResetModal();
+  closeModal('reset-confirm-modal');
 }
 
 function switchAuthTab(mode) {
   currentAuthMode = mode;
   const nameGroup = document.getElementById('full-name-group');
-  const inviteGroup = document.getElementById('invite-token-group');
   const title = document.getElementById('auth-modal-title');
   const submitBtn = document.getElementById('auth-submit-btn');
   const loginTab = document.getElementById('tab-login-btn');
@@ -198,7 +218,6 @@ function switchAuthTab(mode) {
     title.innerText = 'Giriş Yap';
     submitBtn.innerText = 'Giriş Yap';
     nameGroup.classList.add('hidden');
-    inviteGroup.classList.add('hidden');
     loginTab.classList.add('active');
     regTab.classList.remove('active');
     passwordInput.minLength = 1;
@@ -208,7 +227,6 @@ function switchAuthTab(mode) {
     title.innerText = 'Kayıt Ol';
     submitBtn.innerText = 'Kayıt Ol';
     nameGroup.classList.remove('hidden');
-    inviteGroup.classList.remove('hidden');
     regTab.classList.add('active');
     loginTab.classList.remove('active');
     passwordInput.minLength = 8;
@@ -235,14 +253,8 @@ async function handleAuthSubmit(e) {
   const email = document.getElementById('auth-email').value.trim();
   const password = document.getElementById('auth-password').value;
   const fullName = document.getElementById('auth-name').value.trim();
-  const inviteToken = document.getElementById('auth-invite-token').value.trim();
   if (currentAuthMode === 'register' && new TextEncoder().encode(password).length > 72) {
     errorBanner.innerText = 'Şifre en fazla 72 UTF-8 bayt olabilir.';
-    errorBanner.classList.add('visible');
-    return;
-  }
-  if (currentAuthMode === 'register' && !inviteToken) {
-    errorBanner.innerText = 'Kayıt için geçerli bir davet bağlantısı gereklidir.';
     errorBanner.classList.add('visible');
     return;
   }
@@ -253,7 +265,7 @@ async function handleAuthSubmit(e) {
       const r = await fetch(`${API}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, full_name: fullName || null, invite_token: inviteToken })
+        body: JSON.stringify({ email, password, full_name: fullName || null })
       });
       const d = await readResponseJson(r);
       if (!r.ok) {
@@ -354,13 +366,31 @@ function updateActiveSourceCount() {
 
 function sourceStatusLabel(status) {
   const labels = {
-    queued: 'Sırada',
-    processing: 'İşleniyor',
-    ready: 'Hazır',
+    queued: 'Sırada · işleme bekliyor',
+    processing: 'İşleniyor · metin ve embedding hazırlanıyor',
+    ready: 'Hazır · sorgulanabilir',
     partial: 'Kısmen hazır',
     failed: 'Hata',
   };
   return labels[status] || status;
+}
+
+function sourceStatusHint(status) {
+  return {
+    queued: 'Kaynak işleme kuyruğunda.',
+    processing: 'Metin çıkarılıyor, parçalara ayrılıyor ve embedding oluşturuluyor.',
+    ready: 'Kaynak cevaplarda kullanılmaya hazır.',
+    partial: 'Kaynağın bir bölümü işlendi; cevaplarda kullanılabilir.',
+    failed: 'Kaynak işlenemedi. Dosyayı veya bağlantıyı kontrol edip yeniden ekleyin.',
+  }[status] || '';
+}
+
+function selectReadySources() {
+  const capsule = capsulesByKey.get(activeProject);
+  if (!capsule) return;
+  selectedSourceIds = new Set(capsule.sources.filter(source => ['ready', 'partial'].includes(source.status)).map(source => source.id));
+  updateActiveSourceCount();
+  fetchStatus();
 }
 
 function toggleSource(sourceId, selected) {
@@ -396,19 +426,34 @@ function saveHistory(proj, history) {
 }
 
 function pushToHistory(proj, turn) {
+  const clientId = window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
   const history = loadHistory(proj);
-  history.push(turn);
+  const pendingTurn = { ...turn, client_id: clientId };
+  history.push(pendingTurn);
   saveHistory(proj, history);
-  persistHistoryTurn(proj, turn);
+  void persistHistoryTurn(proj, pendingTurn);
 }
 
 async function persistHistoryTurn(proj, turn) {
   if (!getAuthToken() || !proj) return;
   try {
-    await fetch(`${API}/capsules/${encodeURIComponent(proj)}/history`, {
+    const response = await fetch(`${API}/capsules/${encodeURIComponent(proj)}/history`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeader() },
       body: JSON.stringify({ role: turn.role, content: turn.content, sources: turn.sources || [], chunks: turn.chunks || [] }),
     });
+    const data = await readResponseJson(response);
+    if (!response.ok || !data?.id) return;
+    if (pendingHistoryDeletes.delete(turn.client_id)) {
+      await fetch(
+        `${API}/capsules/${encodeURIComponent(proj)}/history/${encodeURIComponent(data.id)}`,
+        { method: 'DELETE', headers: authHeader() },
+      );
+      return;
+    }
+    const history = loadHistory(proj).map(item =>
+      item.client_id === turn.client_id ? { ...item, id: data.id } : item
+    );
+    saveHistory(proj, history);
   } catch {}
 }
 
@@ -456,14 +501,31 @@ function newChat() {
   toast('Sohbet temizlendi', 'info');
 }
 
-function deleteMessageTurn(idx) {
+async function deleteMessageTurn(idx) {
   const history = loadHistory(activeProject);
-  if (idx >= 0 && idx < history.length) {
-    history.splice(idx, 1);
-    saveHistory(activeProject, history);
-    renderHistory(activeProject);
-    toast('Mesaj silindi', 'info');
+  if (idx < 0 || idx >= history.length) return;
+  const message = history[idx];
+  if (message.id) {
+    try {
+      const response = await fetch(
+        `${API}/capsules/${encodeURIComponent(activeProject)}/history/${encodeURIComponent(message.id)}`,
+        { method: 'DELETE', headers: authHeader() },
+      );
+      if (!response.ok) {
+        toast('Mesaj silinemedi. Lütfen tekrar deneyin.', 'error');
+        return;
+      }
+    } catch {
+      toast('Sunucuya ulaşılamadı. Mesaj silinmedi.', 'error');
+      return;
+    }
+  } else if (message.client_id) {
+    pendingHistoryDeletes.add(message.client_id);
   }
+  history.splice(idx, 1);
+  saveHistory(activeProject, history);
+  renderHistory(activeProject);
+  toast('Mesaj silindi', 'info');
 }
 
 function copyMessageText(text) {
@@ -477,14 +539,83 @@ function copyMessageText(text) {
 // ── Textarea Auto-Resize & Shortcuts ──────────────────────────────────────────
 
 const promptEl = document.getElementById('prompt');
+document.getElementById('project-form').addEventListener('submit', createProject);
+document.getElementById('auth-form').addEventListener('submit', handleAuthSubmit);
+document.getElementById('source-filter').addEventListener('input', event => {
+  sourceFilter = event.target.value.trim().toLocaleLowerCase('tr-TR');
+  fetchStatus();
+});
+document.getElementById('drop-zone').addEventListener('click', handleUploadZoneClick);
+document.getElementById('drop-zone').addEventListener('keydown', event => {
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    handleUploadZoneClick();
+  }
+});
+document.addEventListener('click', event => {
+  const trigger = event.target.closest('[data-action]');
+  if (!trigger) return;
+  switch (trigger.dataset.action) {
+    case 'toggle-sidebar': toggleSidebar(); break;
+    case 'auth-button': handleAuthButtonClick(event); break;
+    case 'new-chat': newChat(); break;
+    case 'ingest-url': ingestURL(); break;
+    case 'open-trash': openTrashModal(); break;
+    case 'open-reset': openResetModal(); break;
+    case 'close-sidebar': closeSidebarOnMobile(); break;
+    case 'set-prompt': setPrompt(trigger.dataset.prompt || ''); break;
+    case 'send-or-stop': handleSendOrStop(); break;
+    case 'close-modals': closeAllModals(); break;
+    case 'close-auth': closeAuthModal(); break;
+    case 'auth-tab': switchAuthTab(trigger.dataset.authMode); break;
+    case 'close-reset': closeResetModal(); break;
+    case 'confirm-reset': confirmResetCollection(); break;
+    case 'close-rename': closeRenameCapsuleModal(); break;
+    case 'submit-rename': submitCapsuleRename(); break;
+    case 'close-confirm': closeActionConfirmModal(); break;
+    case 'close-trash': closeTrashModal(); break;
+    case 'close-file': closeFileModal(); break;
+    case 'view-source': viewSource(trigger.dataset.capsuleId, trigger.dataset.sourceId); break;
+    case 'delete-source': deleteSource(trigger.dataset.capsuleId, trigger.dataset.sourceId); break;
+    case 'select-capsule': selectProject(trigger.dataset.capsuleId); break;
+    case 'rename-capsule':
+      event.stopPropagation();
+      renameCapsule(trigger.dataset.capsuleId, trigger.dataset.capsuleName);
+      break;
+    case 'preview-source': openFilePreviewFromTag(trigger.dataset.sourceName); break;
+    case 'toggle-citations': toggleChunks(trigger); break;
+    case 'copy-message': copyMessageText(decodeURIComponent(atob(trigger.dataset.message))); break;
+    case 'delete-message': deleteMessageTurn(Number(trigger.dataset.historyIndex)); break;
+    case 'select-ready-sources': selectReadySources(); break;
+    default: break;
+  }
+});
+document.addEventListener('change', event => {
+  const input = event.target.closest('[data-action="toggle-source"]');
+  if (input) toggleSource(input.dataset.sourceId, input.checked);
+});
 promptEl.addEventListener('input', () => {
   promptEl.style.height = 'auto';
   promptEl.style.height = Math.min(promptEl.scrollHeight, 180) + 'px';
 });
 
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') {
+  if (e.key === 'Escape' && activeModalId) {
     closeAllModals();
+  } else if (e.key === 'Tab' && activeModalId) {
+    const modal = document.getElementById(activeModalId);
+    const focusable = [...modal.querySelectorAll('button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')]
+      .filter(element => element.offsetParent !== null);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
   } else if (e.ctrlKey && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     newChat();
@@ -495,7 +626,7 @@ document.addEventListener('keydown', e => {
 });
 
 promptEl.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && !e.shiftKey) {
+  if (e.key === 'Enter' && e.ctrlKey) {
     e.preventDefault();
     sendQuery();
   }
@@ -519,7 +650,7 @@ async function fetchStatusLegacy() {
       if (d.projects && d.projects.length > 0) {
         list.innerHTML = d.projects.map(p => `
           <div class="project-card ${p.project_id === activeProject ? 'active' : ''}" data-proj="${escHtml(p.project_id)}">
-            <div class="project-header-row" onclick="selectProject(decodeURIComponent(atob('${btoa(encodeURIComponent(p.project_id))}')))">
+            <div class="project-header-row" data-legacy-action="select-project">
               <div>
                 <div class="project-name">${escHtml(p.project_name || p.project_id)}</div>
                 <div class="project-meta">${p.files.length} Dosya · ${p.total_chunks} Chunk</div>
@@ -530,10 +661,10 @@ async function fetchStatusLegacy() {
                 <div class="file-item">
                   <span class="file-item-name" title="${escHtml(f.file_name)}">${escHtml(f.file_name)}</span>
                   <div class="file-item-actions">
-                    <button class="file-btn" onclick="viewFile(decodeURIComponent(atob('${btoa(encodeURIComponent(p.project_id))}')), '${btoa(encodeURIComponent(f.file_id))}')" title="İçeriği Gör">
+                    <button class="file-btn" data-legacy-action="view-file" title="İçeriği Gör">
                       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                     </button>
-                    <button class="file-btn" onclick="deleteFile(decodeURIComponent(atob('${btoa(encodeURIComponent(p.project_id))}')), '${btoa(encodeURIComponent(f.file_id))}')" title="Sil">
+                    <button class="file-btn" data-legacy-action="delete-file" title="Sil">
                       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                     </button>
                   </div>
@@ -628,23 +759,25 @@ async function fetchStatus() {
 
     list.innerHTML = capsules.map(capsule => {
       const isActive = capsule.capsule_id === activeProject;
-      const capsuleToken = btoa(encodeURIComponent(capsule.capsule_id));
-      const sources = (capsule.sources || []).map(source => {
+      const sources = (capsule.sources || []).filter(source => {
+        if (!sourceFilter || capsule.capsule_id !== activeProject) return true;
+        return (source.display_name + ' ' + sourceStatusLabel(source.status)).toLocaleLowerCase('tr-TR').includes(sourceFilter);
+      }).map(source => {
         const selectable = source.status === 'ready' || source.status === 'partial';
         return `
           <div class="file-item">
             <label class="source-row" title="${escHtml(source.status)}">
               <input class="source-select" type="checkbox" ${selectable ? '' : 'disabled'}
                 ${selectedSourceIds.has(source.id) ? 'checked' : ''}
-                onchange="toggleSource('${source.id}', this.checked)">
+                data-action="toggle-source" data-source-id="${source.id}">
               <span class="file-item-name" title="${escHtml(source.display_name)}">${escHtml(source.display_name)}</span>
-              <span class="source-status">${escHtml(sourceStatusLabel(source.status))}</span>
+              <span class="source-status ${escHtml(source.status)}" title="${escHtml(sourceStatusHint(source.status))}">${escHtml(sourceStatusLabel(source.status))}</span>
             </label>
             <div class="file-item-actions">
-              <button class="file-btn" onclick="viewSource(decodeURIComponent(atob('${capsuleToken}')), '${source.id}')" title="İçeriği Gör">
+              <button class="file-btn" type="button" data-action="view-source" data-capsule-id="${escHtml(capsule.capsule_id)}" data-source-id="${source.id}" title="İçeriği Gör">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
               </button>
-              <button class="file-btn" onclick="deleteSource(decodeURIComponent(atob('${capsuleToken}')), '${source.id}')" title="Sil">
+              <button class="file-btn" type="button" data-action="delete-source" data-capsule-id="${escHtml(capsule.capsule_id)}" data-source-id="${source.id}" title="Sil">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
               </button>
             </div>
@@ -652,12 +785,12 @@ async function fetchStatus() {
       }).join('');
       return `
         <div class="project-card ${isActive ? 'active' : ''}" data-proj="${escHtml(capsule.capsule_id)}">
-          <div class="project-header-row" onclick="selectProject(decodeURIComponent(atob('${capsuleToken}')))">
+          <div class="project-header-row" data-action="select-capsule" data-capsule-id="${escHtml(capsule.capsule_id)}">
             <div>
               <div class="project-name">${escHtml(capsule.name)}</div>
               <div class="project-meta">${capsule.ready_source_count}/${capsule.source_count} kaynak hazır</div>
             </div>
-            <button class="file-btn" onclick="event.stopPropagation(); renameCapsule(decodeURIComponent(atob('${capsuleToken}')), '${btoa(encodeURIComponent(capsule.name))}')" title="Kapsül adını değiştir">
+            <button class="file-btn" type="button" data-action="rename-capsule" data-capsule-id="${escHtml(capsule.capsule_id)}" data-capsule-name="${encodeURIComponent(capsule.name)}" title="Kapsül adını değiştir">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
             </button>
           </div>
@@ -674,13 +807,25 @@ async function fetchStatus() {
   }
 }
 
-async function renameCapsule(capsuleId, encodedName) {
-  const name = prompt('Yeni kapsül adı:', decodeURIComponent(atob(encodedName)));
-  if (!name?.trim()) return;
+let capsuleRenameTarget = null;
+function renameCapsule(capsuleId, encodedName) {
+  capsuleRenameTarget = capsuleId;
+  document.getElementById('rename-capsule-input').value = decodeURIComponent(encodedName);
+  openModal('rename-capsule-modal', '#rename-capsule-input');
+}
+function closeRenameCapsuleModal() {
+  closeModal('rename-capsule-modal');
+  capsuleRenameTarget = null;
+}
+async function submitCapsuleRename() {
+  const capsuleId = capsuleRenameTarget;
+  const name = document.getElementById('rename-capsule-input').value.trim();
+  if (!capsuleId || !name) return;
   const response = await fetch(`${API}/capsules/${encodeURIComponent(capsuleId)}`, {
     method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authHeader() }, body: JSON.stringify({ name: name.trim() }),
   });
   if (!response.ok) { toast('Kapsül adı değiştirilemedi', 'error'); return; }
+  closeRenameCapsuleModal();
   toast('Kapsül adı güncellendi', 'success');
   await fetchStatus();
 }
@@ -720,13 +865,6 @@ async function createProject(event) {
 }
 
 async function initializeAuth() {
-  const inviteToken = new URLSearchParams(window.location.search).get('invite');
-  if (inviteToken) {
-    document.getElementById('auth-invite-token').value = inviteToken;
-    switchAuthTab('register');
-    openAuthModal();
-    window.history.replaceState({}, document.title, window.location.pathname);
-  }
   const csrfToken = getCookie('doc_rag_csrf');
   if (csrfToken) {
     try {
@@ -1024,70 +1162,6 @@ function updateIngestionStatus(progress) {
   status.textContent = `%${progress.percent || 0} · ${progress.message || 'İşleniyor'}`;
   status.classList.add('visible');
 }
-
-function startDemo() {
-  promptEl.value = 'Ortak çalışma saatleri hangi zaman aralığında?';
-  promptEl.focus();
-  toast('Örnek bilgi seti hazır. Soruyu göndererek yanıt kalitesini test edin.', 'info');
-}
-
-async function sendDemoQuery(question) {
-  isLoading = true;
-  updateSendBtnUI(true);
-  document.getElementById('hero').style.display = 'none';
-  const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  appendMsg('user', question, timeStr);
-  promptEl.value = ''; promptEl.style.height = 'auto';
-  const aiMsgId = appendStreamingMsg(timeStr);
-  let fullAnswer = '';
-  let finalSources = [];
-  let finalChunks = [];
-  abortController = new AbortController();
-
-  try {
-    const response = await fetch(`${API}/demo/query/stream`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: abortController.signal,
-      body: JSON.stringify({ question, conversation_history: demoHistory.slice(-4) }),
-    });
-    if (!response.ok) throw new Error('Demo isteği başarısız');
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const events = buffer.split('\n\n');
-      buffer = events.pop();
-      for (const event of events) {
-        if (!event.startsWith('data: ')) continue;
-        const data = JSON.parse(event.substring(6));
-        if (data.type === 'metadata') {
-          finalSources = data.sources || [];
-          finalChunks = data.chunks || [];
-          updateStreamingMsgMetadata(aiMsgId, finalSources, finalChunks);
-        } else if (data.type === 'token') {
-          fullAnswer += data.content;
-          appendStreamingToken(aiMsgId, data.content);
-        } else if (data.type === 'error') {
-          throw new Error(data.content || 'Demo yanıtı alınamadı');
-        }
-      }
-    }
-    finalizeStreamingMsgMarkdown(aiMsgId, fullAnswer);
-    demoHistory = [...demoHistory, { role: 'user', content: question }, { role: 'assistant', content: fullAnswer }].slice(-4);
-  } catch (error) {
-    appendStreamingToken(aiMsgId, '\n\n[Demo yanıtı alınamadı.]');
-  } finally {
-    isLoading = false;
-    abortController = null;
-    updateSendBtnUI(false);
-    promptEl.focus();
-  }
-}
-
 function handleSendOrStop() {
   if (isLoading) {
     stopGeneration();
@@ -1108,7 +1182,8 @@ async function sendQuery() {
   const q = promptEl.value.trim();
   if (!q || isLoading) return;
   if (!getAuthToken() || !getCurrentUser()?.id) {
-    await sendDemoQuery(q);
+    toast('Devam etmek için giriş yapın', 'warning');
+    openAuthModal();
     return;
   }
   if (!activeProject || !capsulesByKey.has(activeProject)) {
@@ -1246,12 +1321,7 @@ function setPrompt(txt) {
 // ── DOM Helpers & Markdown Parsing ───────────────────────────────────────────
 
 function parseMarkdown(text) {
-  if (window.marked) {
-    try {
-      return marked.parse(text);
-    } catch { return escHtml(text).replace(/\n/g, '<br>'); }
-  }
-  return escHtml(text).replace(/\n/g, '<br>');
+  return renderMarkdown(text);
 }
 
 function citationLocation(chunk) {
@@ -1285,16 +1355,16 @@ function appendMsgStatic(role, text, sources, chunks, idx, timestamp) {
   if (sources && sources.length) {
     const srcChips = [...new Set(sources)].map(s => {
       const fileName = s.split(/[\\/]/).pop();
-      return `<span class="source-tag" onclick="openFilePreviewFromTag('${escHtml(fileName)}')" title="İçeriği gör">${escHtml(fileName)}</span>`;
+      return `<button class="source-tag" type="button" data-action="preview-source" data-source-name="${escHtml(fileName)}" title="İçeriği gör">${escHtml(fileName)}</button>`;
     }).join('');
     metaHtml += `<div class="sources-box">${srcChips}</div>`;
   }
   if (chunks && chunks.length) {
     const chunksHtml = renderCitationCards(chunks);
-    metaHtml += `<div class="chunks-btn" onclick="toggleChunks(this)">
+    metaHtml += `<button class="chunks-btn" type="button" data-action="toggle-citations">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
         Alıntılar ve konumlar (${chunks.length})
-      </div>
+      </button>
       <div class="chunks-container citation-list">${chunksHtml}</div>`;
   }
 
@@ -1307,12 +1377,12 @@ function appendMsgStatic(role, text, sources, chunks, idx, timestamp) {
       ${parsedContent}
       <div>${metaHtml}</div>
       <div class="msg-actions">
-        <button class="action-icon-btn" onclick="copyMessageText(decodeURIComponent(atob('${btoa(encodeURIComponent(text))}')))" title="Kopyala">
+        <button class="action-icon-btn" type="button" data-action="copy-message" data-message="${btoa(encodeURIComponent(text))}" title="Kopyala">
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
           Kopyala
         </button>
         ${idx !== undefined ? `
-        <button class="action-icon-btn" onclick="deleteMessageTurn(${idx})" title="Sil">
+        <button class="action-icon-btn" type="button" data-action="delete-message" data-history-index="${idx}" title="Sil">
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
           Sil
         </button>` : ''}
@@ -1389,7 +1459,7 @@ function updateStreamingMsgMetadata(id, sources, chunks) {
 
   const srcChips = [...new Set(sources)].map(s => {
     const fileName = s.split(/[\\/]/).pop();
-    return `<span class="source-tag" onclick="openFilePreviewFromTag('${escHtml(fileName)}')" title="İçeriği gör">${escHtml(fileName)}</span>`;
+    return `<button class="source-tag" type="button" data-action="preview-source" data-source-name="${escHtml(fileName)}" title="İçeriği gör">${escHtml(fileName)}</button>`;
   }).join('');
 
   const chunksHtml = renderCitationCards(chunks);
@@ -1397,10 +1467,10 @@ function updateStreamingMsgMetadata(id, sources, chunks) {
   metaEl.innerHTML = `
     ${sources.length ? `<div class="sources-box">${srcChips}</div>` : ''}
     ${chunks.length ? `
-    <div class="chunks-btn" onclick="toggleChunks(this)">
+    <button class="chunks-btn" type="button" data-action="toggle-citations">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
       Alıntılar ve konumlar (${chunks.length})
-    </div>
+    </button>
     <div class="chunks-container citation-list">${chunksHtml}</div>` : ''}`;
 }
 
@@ -1433,10 +1503,119 @@ el.innerHTML = `<span>${escHtml(msg)}</span>`;
 
 // ── Collection & File Actions ────────────────────────────────────────────────
 
+function openActionConfirmModal({ title, message, confirmLabel = 'Sil', onConfirm }) {
+  pendingConfirmation = onConfirm;
+  document.getElementById('action-confirm-title').textContent = title;
+  document.getElementById('action-confirm-message').textContent = message;
+  const submit = document.getElementById('action-confirm-submit');
+  submit.textContent = confirmLabel;
+  submit.onclick = async () => {
+    const action = pendingConfirmation;
+    closeActionConfirmModal();
+    if (action) await action();
+  };
+  openModal('action-confirm-modal', '#action-confirm-submit');
+}
+
+function closeActionConfirmModal() {
+  pendingConfirmation = null;
+  closeModal('action-confirm-modal');
+}
+
+function closeTrashModal() {
+  closeModal('trash-modal');
+}
+
+function makeTrashItem(title, detail, onRestore) {
+  const item = document.createElement('article');
+  item.className = 'trash-item';
+  const text = document.createElement('div');
+  const itemTitle = document.createElement('strong');
+  itemTitle.textContent = title;
+  const itemDetail = document.createElement('span');
+  itemDetail.textContent = detail;
+  text.append(itemTitle, itemDetail);
+  const restoreButton = document.createElement('button');
+  restoreButton.type = 'button';
+  restoreButton.className = 'btn btn-outline trash-restore-btn';
+  restoreButton.textContent = 'Geri yükle';
+  restoreButton.addEventListener('click', onRestore);
+  item.append(text, restoreButton);
+  return item;
+}
+
+async function refreshTrash() {
+  const list = document.getElementById('trash-list');
+  list.textContent = 'Silinenler yükleniyor…';
+  try {
+    const response = await fetch(`${API}/trash`, { headers: authHeader() });
+    const data = await readResponseJson(response);
+    if (!response.ok) throw new Error('Trash could not be loaded');
+    list.replaceChildren();
+    const capsules = data.capsules || [];
+    const sources = data.sources || [];
+    if (!capsules.length && !sources.length) {
+      list.textContent = 'Geri yüklenecek öğe yok.';
+      return;
+    }
+    for (const capsule of capsules) {
+      list.appendChild(makeTrashItem(capsule.name, 'Silinen kapsül', () => restoreCapsule(capsule.capsule_id)));
+    }
+    for (const source of sources) {
+      list.appendChild(makeTrashItem(
+        source.display_name,
+        `${source.capsule_name} kapsülündeki kaynak`,
+        () => restoreSource(source.capsule_id, source.source_id),
+      ));
+    }
+  } catch {
+    list.textContent = 'Silinenler yüklenemedi. Lütfen tekrar deneyin.';
+  }
+}
+
+async function openTrashModal() {
+  if (!getAuthToken()) {
+    toast('Silinenleri görmek için önce giriş yapın', 'warning');
+    openAuthModal();
+    return;
+  }
+  openModal('trash-modal');
+  await refreshTrash();
+}
+
+async function restoreCapsule(capsuleId) {
+  try {
+    const response = await fetch(`${API}/capsules/${encodeURIComponent(capsuleId)}/restore`, {
+      method: 'POST', headers: authHeader(),
+    });
+    if (!response.ok) throw new Error('Capsule could not be restored');
+    await fetchStatus();
+    await refreshTrash();
+    toast('Kapsül geri yüklendi', 'success');
+  } catch {
+    toast('Kapsül geri yüklenemedi', 'error');
+  }
+}
+
+async function restoreSource(capsuleId, sourceId) {
+  try {
+    const response = await fetch(
+      `${API}/capsules/${encodeURIComponent(capsuleId)}/sources/${encodeURIComponent(sourceId)}/restore`,
+      { method: 'POST', headers: authHeader() },
+    );
+    if (!response.ok) throw new Error('Source could not be restored');
+    await fetchStatus();
+    await refreshTrash();
+    toast('Kaynak geri yüklendi', 'success');
+  } catch {
+    toast('Kaynak geri yüklenemedi', 'error');
+  }
+}
+
 async function confirmResetCollection() {
   const val = document.getElementById('reset-confirm-input').value.trim();
-  if (val.toUpperCase() !== 'SİL') {
-    toast('Lütfen onaylamak için "SİL" yazın', 'warning');
+  if (val.toLocaleUpperCase('tr-TR') !== 'KALDIR') {
+    toast('Lütfen onaylamak için "KALDIR" yazın', 'warning');
     return;
   }
   closeResetModal();
@@ -1444,7 +1623,8 @@ async function confirmResetCollection() {
   try {
     const r = await fetch(`${API}/collection/reset`, { method: 'DELETE', headers: authHeader() });
     if (r.ok) {
-      toast('Koleksiyon sıfırlandı', 'success');
+      selectedSourceIds = new Set();
+      toast('Kaynaklar kaldırıldı. Silinenleri Yönet ekranından geri yükleyebilirsiniz.', 'success');
       newChat();
       fetchStatus();
     }
@@ -1458,8 +1638,16 @@ async function deleteFile(projId, b64FileId) {
     openAuthModal();
     return;
   }
-  if (!confirm("Bu dosyayı silmek istediğinize emin misiniz?")) return;
   const fileId = decodeURIComponent(atob(b64FileId));
+  openActionConfirmModal({
+    title: 'Dosyayı sil',
+    message: 'Bu eski dosya kaydı kalıcı olarak silinecek.',
+    confirmLabel: 'Dosyayı sil',
+    onConfirm: () => deleteFileConfirmed(projId, fileId),
+  });
+}
+
+async function deleteFileConfirmed(projId, fileId) {
   try {
     const r = await fetch(`${API}/collection/delete_file?project_id=${encodeURIComponent(projId)}&file_id=${encodeURIComponent(fileId)}`, { method: 'DELETE', headers: authHeader() });
     if (r.ok) { toast('Dosya silindi', 'success'); fetchStatus(); }
@@ -1469,15 +1657,12 @@ async function deleteFile(projId, b64FileId) {
 
 async function viewFile(projId, b64FileId) {
   const fileId = decodeURIComponent(atob(b64FileId));
-  const modal = document.getElementById('file-modal');
-  const overlay = document.getElementById('modal-overlay');
   const content = document.getElementById('file-modal-content');
   const title = document.getElementById('file-modal-title');
 
   title.textContent = 'Yükleniyor...';
   content.textContent = 'Dosya içeriği getiriliyor...';
-  modal.classList.add('open');
-  overlay.classList.add('open');
+  openModal('file-modal');
 
   try {
     const r = await fetch(`${API}/documents/content?project_id=${encodeURIComponent(projId)}&file_id=${encodeURIComponent(fileId)}`, { headers: authHeader() });
@@ -1499,7 +1684,15 @@ async function deleteSource(capsuleId, sourceId) {
     openAuthModal();
     return;
   }
-  if (!confirm('Bu kaynağı silmek istediğinize emin misiniz?')) return;
+  openActionConfirmModal({
+    title: 'Kaynağı kaldır',
+    message: 'Bu kaynak aramadan kaldırılacak. Silinenleri Yönet ekranından geri yükleyebilirsiniz.',
+    confirmLabel: 'Kaynağı kaldır',
+    onConfirm: () => deleteSourceConfirmed(capsuleId, sourceId),
+  });
+}
+
+async function deleteSourceConfirmed(capsuleId, sourceId) {
   try {
     const response = await fetch(
       `${API}/capsules/${encodeURIComponent(capsuleId)}/sources/${encodeURIComponent(sourceId)}`,
@@ -1520,14 +1713,11 @@ async function deleteSource(capsuleId, sourceId) {
 }
 
 async function viewSource(capsuleId, sourceId) {
-  const modal = document.getElementById('file-modal');
-  const overlay = document.getElementById('modal-overlay');
   const content = document.getElementById('file-modal-content');
   const title = document.getElementById('file-modal-title');
   title.textContent = 'Yükleniyor...';
   content.textContent = 'Kaynak içeriği getiriliyor...';
-  modal.classList.add('open');
-  overlay.classList.add('open');
+  openModal('file-modal');
   try {
     const response = await fetch(
       `${API}/capsules/${encodeURIComponent(capsuleId)}/sources/${encodeURIComponent(sourceId)}/content`,
@@ -1544,3 +1734,38 @@ async function viewSource(capsuleId, sourceId) {
     content.textContent = 'Sunucuya ulaşılamadı.';
   }
 }
+
+Object.assign(window, {
+  closeActionConfirmModal,
+  closeAllModals,
+  closeAuthModal,
+  closeFileModal,
+  closeRenameCapsuleModal,
+  closeResetModal,
+  closeSidebarOnMobile,
+  closeTrashModal,
+  confirmResetCollection,
+  createProject,
+  deleteMessageTurn,
+  deleteSource,
+  handleAuthButtonClick,
+  handleAuthSubmit,
+  handleSendOrStop,
+  handleUploadZoneClick,
+  ingestURL,
+  newChat,
+  openFilePreviewFromTag,
+  openResetModal,
+  openTrashModal,
+  renameCapsule,
+  selectProject,
+  setPrompt,
+  submitCapsuleRename,
+  switchAuthTab,
+  toggleChunks,
+  toggleSidebar,
+  toggleSource,
+  viewSource,
+  copyMessageText,
+  logoutUser,
+});

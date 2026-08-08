@@ -61,15 +61,13 @@ from src.api.models import (
     SourceResponse,
     SourceURLsRequest,
 )
-from src.api.rate_limit import client_ip, enforce_limit
+from src.api.rate_limit import enforce_limit
 from src.api.routers.auth import router as auth_router
 from src.auth.dependencies import get_current_user
 from src.config import get_settings
 from src.db.models import ConversationMessage, Project, Source, User
 from src.db.projects import ensure_owned_project, get_owned_project
 from src.db.session import AsyncSessionLocal, get_db
-from src.demo import select_demo_chunks
-from src.generation.llm import GeminiLLM
 from src.rag_pipeline import RAGPipeline
 from src.vectorstore.qdrant_store import QdrantStore
 
@@ -153,13 +151,23 @@ async def _selected_source_filter(
     selected_source_ids: list[UUID] | None,
 ) -> qdrant_models.Filter | None:
     if selected_source_ids is None:
-        return None  # Legacy clients search all sources in their project scope.
-    if not selected_source_ids:
+        selected_sources = list((await db.execute(
+            select(Source).where(
+                Source.capsule_id == capsule.id,
+                Source.deleted_at.is_(None),
+                Source.status.in_({"ready", "partial"}),
+            )
+        )).scalars())
+        selected_ids = [source.id for source in selected_sources]
+    else:
+        if not selected_source_ids:
+            raise HTTPException(status_code=422, detail="Select at least one ready source before asking a question")
+        selected_ids = [str(source_id) for source_id in selected_source_ids]
+        selected_sources = list((await db.execute(
+            select(Source).where(Source.capsule_id == capsule.id, Source.id.in_(selected_ids), Source.deleted_at.is_(None))
+        )).scalars())
+    if not selected_ids:
         raise HTTPException(status_code=422, detail="Select at least one ready source before asking a question")
-    selected_ids = [str(source_id) for source_id in selected_source_ids]
-    selected_sources = list((await db.execute(
-        select(Source).where(Source.capsule_id == capsule.id, Source.id.in_(selected_ids), Source.deleted_at.is_(None))
-    )).scalars())
     if len(selected_sources) != len(set(selected_ids)):
         raise HTTPException(status_code=404, detail="One or more selected sources were not found in this capsule")
     unavailable = [
@@ -267,7 +275,7 @@ async def add_security_headers(request, call_next):
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "default-src 'self'; script-src 'self'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com; "
         "img-src 'self' data:; "
@@ -321,7 +329,6 @@ _STATUS_MAP = {
     JobStatus.deferred:   "queued",
 }
 _JOB_PROGRESS_PREFIX = "doc-rag:ingestion-progress:"
-_DEMO_HISTORY_LIMIT = 4
 
 
 async def _job_response(job: Job) -> Dict[str, Any]:
@@ -445,6 +452,49 @@ async def list_capsules(
     return await _capsule_responses(db, current_user.id)
 
 
+@app.get("/trash", tags=["Recovery"])
+async def list_recoverable_items(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """List soft-deleted capsules and sources that the user can restore."""
+    capsules = list((await db.execute(
+        select(Project)
+        .where(Project.owner_id == current_user.id, Project.deleted_at.is_not(None))
+        .order_by(Project.deleted_at.desc())
+    )).scalars())
+    sources = list((await db.execute(
+        select(Source, Project)
+        .join(Project, Source.capsule_id == Project.id)
+        .where(
+            Project.owner_id == current_user.id,
+            Project.deleted_at.is_(None),
+            Source.deleted_at.is_not(None),
+        )
+        .order_by(Source.deleted_at.desc())
+    )).all())
+    return {
+        "capsules": [
+            {
+                "capsule_id": capsule.project_key,
+                "name": capsule.name,
+                "deleted_at": capsule.deleted_at.isoformat(),
+            }
+            for capsule in capsules
+        ],
+        "sources": [
+            {
+                "source_id": source.id,
+                "capsule_id": capsule.project_key,
+                "capsule_name": capsule.name,
+                "display_name": source.display_name,
+                "deleted_at": source.deleted_at.isoformat(),
+            }
+            for source, capsule in sources
+        ],
+    }
+
+
 @app.post("/capsules", response_model=CapsuleResponse, status_code=201, tags=["Capsules"])
 async def create_capsule(
     request: CapsuleCreate,
@@ -562,6 +612,29 @@ async def clear_capsule_history(capsule_id: str, current_user: User = Depends(ge
         await db.delete(message)
     await db.commit()
     return {"status": "ok"}
+
+
+@app.delete("/capsules/{capsule_id}/history/{message_id}", tags=["Conversations"])
+async def delete_capsule_history_message(
+    capsule_id: str,
+    message_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Permanently remove one conversation message owned by the current user."""
+    capsule = await _require_owned_project(db, owner_id=current_user.id, project_key=capsule_id)
+    message = (await db.execute(
+        select(ConversationMessage).where(
+            ConversationMessage.id == str(message_id),
+            ConversationMessage.user_id == current_user.id,
+            ConversationMessage.capsule_id == capsule.id,
+        )
+    )).scalar_one_or_none()
+    if message is None:
+        raise HTTPException(status_code=404, detail="Conversation message not found")
+    await db.delete(message)
+    await db.commit()
+    return {"status": "ok", "message_id": str(message_id)}
 
 
 @app.get("/capsules/{capsule_id}/sources/{source_id}/content", tags=["Capsules"])
@@ -740,7 +813,7 @@ def list_documents(current_user: User = Depends(get_current_user)):
 @app.delete("/collection/reset", tags=["Collection"])
 async def reset_collection(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """
-    Delete all document chunks owned by the current user.
+    Soft-delete all active sources owned by the current user.
     """
     try:
         now = datetime.now(timezone.utc)
@@ -750,7 +823,7 @@ async def reset_collection(current_user: User = Depends(get_current_user), db: A
         for source in sources:
             source.deleted_at = now
         await db.commit()
-        return {"status": "ok", "restored_until": "30 days", "sources_removed": len(sources)}
+        return {"status": "ok", "reversible": True, "sources_removed": len(sources)}
     except Exception:
         await db.rollback()
         logger.exception("Could not reset user documents")
@@ -1139,40 +1212,6 @@ async def ingest_status(
 
 
 # ── Query ──────────────────────────────────────────────────────────────────────
-
-@app.post("/demo/query/stream", tags=["Demo"])
-async def demo_query_stream(request: QueryRequest, http_request: Request):
-    """Stream a rate-limited answer from a fixed public corpus without persisting visitor data."""
-    if not settings.demo_enabled:
-        raise HTTPException(status_code=404, detail="Demo is not available")
-    await enforce_limit(http_request, "demo-query", client_ip(http_request), settings.demo_query_rate_limit, 3600)
-    demo_chunks = select_demo_chunks(request.question)
-
-    def event_generator():
-        acquired = False
-        try:
-            acquired = _query_slots.acquire(timeout=settings.query_queue_timeout_seconds)
-            if not acquired:
-                yield f"data: {json.dumps({'type': 'error', 'content': 'Demo is busy; retry shortly'})}\n\n"
-                return
-            llm = GeminiLLM(settings)
-            used_chunks, _ = llm.prepare_context(demo_chunks)
-            yield f"data: {json.dumps({'type': 'metadata', 'sources': llm.extract_sources(used_chunks), 'chunks': used_chunks})}\n\n"
-            history = [turn.model_dump() for turn in (request.conversation_history or [])[-_DEMO_HISTORY_LIMIT:]]
-            for token in llm.stream(question=request.question, context_chunks=used_chunks, conversation_history=history):
-                yield f"data: {json.dumps({'type': 'token', 'content': token})}\n\n"
-        except Exception:
-            logger.exception("Demo query failed")
-            yield f"data: {json.dumps({'type': 'error', 'content': 'Demo query failed'})}\n\n"
-        finally:
-            if acquired:
-                _query_slots.release()
-
-    return StreamingResponse(
-        event_generator(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
 
 @app.post("/query", response_model=QueryResponse, tags=["Query"])
 async def query(

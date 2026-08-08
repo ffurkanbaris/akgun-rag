@@ -3,7 +3,6 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
-from pydantic import ValidationError
 
 from src.api.models import UserCreate
 from src.api.rate_limit import enforce_limit
@@ -33,9 +32,9 @@ def fake_request(*, forwarded="", trusted=False):
     )
 
 
-def test_registration_requires_an_invitation_token():
-    with pytest.raises(ValidationError):
-        UserCreate(email="user@example.com", password="password123")
+def test_registration_does_not_require_an_invitation_token():
+    user = UserCreate(email="user@example.com", password="password123")
+    assert user.email == "user@example.com"
 
 
 def test_rate_limiter_rejects_excess_requests():

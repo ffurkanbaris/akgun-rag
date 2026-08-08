@@ -1,4 +1,4 @@
-"""Invite-only authentication with short-lived access and rotating refresh tokens."""
+"""Browser authentication with short-lived access and rotating refresh tokens."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from src.api.rate_limit import client_ip, enforce_limit
 from src.auth.dependencies import get_current_user
 from src.auth.security import create_access_token, get_password_hash, token_digest, verify_password
 from src.config import get_settings
-from src.db.models import Invite, Project, RefreshToken, User
+from src.db.models import Project, RefreshToken, User
 from src.db.session import get_db
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -100,22 +100,15 @@ def _token_response(user: User) -> TokenResponse:
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def register_user(user_in: UserCreate, request: Request, db: AsyncSession = Depends(get_db)):
-    """Register only with a valid, unredeemed invitation bound to the email."""
+    """Register a new user account."""
     await enforce_limit(request, "registration", client_ip(request), settings.registration_rate_limit, 3600)
     email = str(user_in.email).strip().lower()
-    invite = (
-        await db.execute(select(Invite).where(Invite.token_hash == token_digest(user_in.invite_token)))
-    ).scalar_one_or_none()
-    now = datetime.now(timezone.utc)
-    if not invite or invite.email != email or invite.redeemed_at is not None or invite.expires_at <= now:
-        raise HTTPException(status_code=403, detail="A valid invitation for this email is required")
     existing_user = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
     if existing_user:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A user with this email address already exists.")
 
     new_user = User(email=email, hashed_password=get_password_hash(user_in.password), full_name=user_in.full_name)
     new_user.projects.append(Project(name="Default", project_key="default"))
-    invite.redeemed_at = now
     db.add(new_user)
     try:
         await db.commit()

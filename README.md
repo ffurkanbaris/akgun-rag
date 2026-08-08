@@ -219,11 +219,9 @@ All document, project, ingestion-status, and query endpoints require
 `Authorization: Bearer <access_token>`. Register with `/auth/register` and obtain
 a token from `/auth/login` (JSON) or `/auth/token` (OAuth2 form).
 
-The private-beta deployment is invite-only. An administrator creates a one-time
-email-bound invite with `python scripts/create_invite.py --email user@example.com
---base-url https://your-domain`; the recipient completes registration from that
-link. Browser access tokens are short-lived and remain in memory; a secure,
-rotating refresh cookie restores the session after a page reload.
+Users can register directly with `/auth/register`. Browser access tokens are
+short-lived and remain in memory; a secure, rotating refresh cookie restores
+the session after a page reload.
 
 ### System
 
