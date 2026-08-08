@@ -315,6 +315,7 @@ All settings are loaded from `.env` via Pydantic `BaseSettings`. Copy `.env.exam
 | `API_DOCS_ENABLED` | `true` | Expose OpenAPI/Swagger; disabled in Docker production mode |
 | `UPLOAD_TMP_ROOT` | `./data/uploads` | Shared API/worker upload staging root |
 | `REDIS_URL` | `redis://localhost:6379` | Authenticated Redis connection URL for ARQ |
+| `INGESTION_JOB_TIMEOUT_SECONDS` | `900` | Maximum seconds for one background ingestion job |
 
 ### Tuning Tips
 

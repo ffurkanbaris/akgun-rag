@@ -100,6 +100,7 @@ class Settings(BaseSettings):
 
     # ── Redis / ARQ Task Queue ────────────────────────────────────────────────
     redis_url: str = Field(default="redis://localhost:6379")
+    ingestion_job_timeout_seconds: int = Field(default=900, ge=60, le=3600)
 
     @property
     def cors_origin_list(self) -> list[str]:

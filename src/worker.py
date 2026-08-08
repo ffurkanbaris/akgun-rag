@@ -190,6 +190,10 @@ class WorkerSettings:
     # Retry failed jobs up to 3 times with exponential backoff
     max_tries = 3
 
+    # CPU embedding and semantic chunking can exceed ARQ's five-minute
+    # default for larger uploads. This timeout covers the entire ingestion job.
+    job_timeout = get_settings().ingestion_job_timeout_seconds
+
     # How many jobs this worker runs concurrently (GPU is single-threaded anyway)
     max_jobs = 1
 

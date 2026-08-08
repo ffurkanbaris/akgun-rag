@@ -23,6 +23,10 @@ def test_default_overlap_is_twelve_percent_for_child_and_parent_passages():
     assert settings.parent_retrieval_top_n == 4
 
 
+def test_ingestion_job_timeout_has_safe_default():
+    assert Settings(_env_file=None).ingestion_job_timeout_seconds == 900
+
+
 def test_production_rejects_default_secret():
     with pytest.raises(ValidationError, match="JWT_SECRET_KEY"):
         Settings(
