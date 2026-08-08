@@ -1,0 +1,11 @@
+[Unit]
+Description=Doc RAG encrypted backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/doc-rag
+EnvironmentFile=/etc/doc-rag/app.env
+EnvironmentFile=/etc/doc-rag/backup.env
+ExecStart=/opt/doc-rag/.venv/bin/python scripts/backup_to_s3.py

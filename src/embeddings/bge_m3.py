@@ -12,6 +12,7 @@ CUDA + FP16 are enabled by default for GPU acceleration.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from threading import RLock
 from typing import List
 
 import torch
@@ -40,6 +41,7 @@ class BGEM3Embedder:
     def __init__(self, settings: Settings | None = None) -> None:
         self._settings = settings or get_settings()
         self._model: BGEM3FlagModel | None = None
+        self._model_lock = RLock()
 
     def _load_model(self) -> BGEM3FlagModel:
         if self._model is None:
@@ -75,13 +77,21 @@ class BGEM3Embedder:
 
         logger.debug(f"Embedding {len(texts)} texts (batch_size={bs})")
 
-        outputs = model.encode(
-            texts,
-            batch_size=bs,
-            return_dense=return_dense,
-            return_sparse=return_sparse,
-            return_colbert_vecs=False,   # Skip ColBERT for now (high memory)
-        )
+        if not texts:
+            return []
+        if any(not isinstance(text, str) or not text.strip() for text in texts):
+            raise ValueError("Embedding input must contain non-empty strings")
+
+        # FlagEmbedding/PyTorch model calls are serialized within a process to avoid
+        # concurrent CUDA allocations and model-state races under API thread pools.
+        with self._model_lock:
+            outputs = model.encode(
+                texts,
+                batch_size=bs,
+                return_dense=return_dense,
+                return_sparse=return_sparse,
+                return_colbert_vecs=False,
+            )
 
         results: List[M3Embedding] = []
         for i in range(len(texts)):
@@ -90,9 +100,10 @@ class BGEM3Embedder:
             sparse_vec = SparseEmbedding(indices=[], values=[])
             if return_sparse and "lexical_weights" in outputs:
                 weights: dict = outputs["lexical_weights"][i]
+                ordered_weights = sorted((int(k), float(v)) for k, v in weights.items())
                 sparse_vec = SparseEmbedding(
-                    indices=[int(k) for k in weights.keys()],
-                    values=[float(v) for v in weights.values()],
+                    indices=[key for key, _ in ordered_weights],
+                    values=[value for _, value in ordered_weights],
                 )
 
             results.append(M3Embedding(dense=dense_vec, sparse=sparse_vec))

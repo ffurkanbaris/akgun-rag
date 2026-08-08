@@ -36,7 +36,7 @@ class HybridRetriever:
 
         k = top_k or self._settings.retrieval_top_k
 
-        logger.debug(f"Embedding query: '{query[:80]}...'")
+        logger.debug(f"Embedding query ({len(query)} chars)")
         query_embedding = self._embedder.embed_query(query)
 
         logger.debug(f"Running hybrid search (top_k={k}) ...")
@@ -44,6 +44,7 @@ class HybridRetriever:
             query_embedding=query_embedding,
             top_k=k,
             filter=filter,
+            alpha=self._settings.hybrid_alpha,
         )
 
         logger.info(f"Retrieved {len(hits)} candidate(s) for query.")

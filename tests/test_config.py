@@ -1,0 +1,57 @@
+import pytest
+from pydantic import ValidationError
+
+from src.config import Settings
+
+
+def test_chunk_overlap_must_be_smaller_than_chunk_size():
+    with pytest.raises(ValidationError, match="CHUNK_OVERLAP"):
+        Settings(_env_file=None, chunk_size=128, chunk_overlap=128)
+
+
+def test_production_rejects_default_secret():
+    with pytest.raises(ValidationError, match="JWT_SECRET_KEY"):
+        Settings(
+            _env_file=None,
+            environment="production",
+            google_api_key="configured",
+            api_reload=False,
+        )
+
+
+def test_allowed_upload_extensions_are_normalized():
+    settings = Settings(_env_file=None, upload_allowed_extensions="pdf, .TXT")
+    assert settings.allowed_upload_extensions == {".pdf", ".txt"}
+
+
+def test_production_accepts_only_authenticated_infrastructure():
+    settings = Settings(
+        _env_file=None,
+        environment="production",
+        google_api_key="configured",
+        jwt_secret_key="j" * 48,
+        qdrant_api_key="q" * 48,
+        postgres_url="postgresql+asyncpg://postgres:strong@postgres:5432/doc_rag",
+        redis_url="redis://:strong@redis:6379",
+        upload_tmp_root="/var/lib/doc-rag/uploads",
+        api_reload=False,
+        api_docs_enabled=False,
+        trust_proxy_headers=True,
+    )
+    assert settings.environment == "production"
+
+
+def test_production_rejects_placeholder_google_key():
+    with pytest.raises(ValidationError, match="GOOGLE_API_KEY"):
+        Settings(
+            _env_file=None,
+            environment="production",
+            google_api_key="YOUR_GOOGLE_API_KEY_HERE",
+            jwt_secret_key="j" * 48,
+            qdrant_api_key="q" * 48,
+            postgres_url="postgresql+asyncpg://postgres:strong@postgres:5432/doc_rag",
+            redis_url="redis://:strong@redis:6379",
+            upload_tmp_root="/var/lib/doc-rag/uploads",
+            api_reload=False,
+            api_docs_enabled=False,
+        )

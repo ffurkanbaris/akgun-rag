@@ -15,7 +15,7 @@
 | **Multi-Project** | Each ingest call is namespaced by `project_id` — one collection, many projects |
 | **Chat UI** | Zero-dependency `ui.html` served at `/` — dark-mode streaming chat interface |
 | **Token-Based Chunking** | Chunk sizes are measured in BGE-M3 tokens, not characters — accurate for all languages |
-| **GPU Accelerated** | FP16 + CUDA throughout (BGEM3, reranker); graceful CPU fallback |
+| **CPU-Ready Containers** | Docker uses pinned CPU-only PyTorch wheels; local CUDA execution remains configurable |
 
 ---
 
@@ -77,7 +77,7 @@ Load (PDF/DOCX/MD/TXT/URL) → Chunk (token-aware) → BGE-M3 Embed → Qdrant U
 | **LLM** | [Google Gemini](https://ai.google.dev/) via `langchain-google-genai` |
 | **API** | [FastAPI](https://fastapi.tiangolo.com/) + [Uvicorn](https://www.uvicorn.org/) |
 | **Task Queue** | [ARQ](https://arq-docs.helpmanual.io/) (async Redis queue) + Redis 7 |
-| **Document Loading** | LangChain Community loaders (PyPDF, Docx2txt, WebBaseLoader, Unstructured) |
+| **Document Loading** | Direct pypdf, python-docx, text, requests, and BeautifulSoup integrations |
 | **Chunking** | LangChain `RecursiveCharacterTextSplitter` with token-based length function |
 | **Config** | Pydantic `BaseSettings` — all settings from `.env` |
 
@@ -87,7 +87,7 @@ Load (PDF/DOCX/MD/TXT/URL) → Chunk (token-aware) → BGE-M3 Embed → Qdrant U
 
 - **Python 3.10+**
 - **Docker Desktop** (for Qdrant + Redis)
-- **NVIDIA GPU** with CUDA (recommended; CPU fallback available but slow)
+- **NVIDIA GPU** with CUDA is optional for non-Docker/local execution; the production image is CPU-only
 - **Google Gemini API key** — get one free at [aistudio.google.com](https://aistudio.google.com)
 
 ---
@@ -105,8 +105,10 @@ python -m venv .venv
 .venv\Scripts\activate        # Windows
 # source .venv/bin/activate   # macOS/Linux
 
-# Install all dependencies
-pip install -r requirements.txt
+# Install locked dependencies (Windows)
+pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements-windows.lock
+# Linux/Docker uses requirements.lock
+# Other platforms can resolve from requirements.txt
 ```
 
 ### 2. Configure Environment
@@ -123,40 +125,36 @@ Open `.env` and set at minimum:
 GOOGLE_API_KEY=your_actual_api_key_here
 ```
 
+Generate strong local JWT, PostgreSQL, Redis, and Qdrant credentials without
+printing them to the terminal:
+
+```bash
+python scripts/bootstrap_secrets.py
+```
+
 See the [Configuration](#-configuration) section for all available variables.
 
-### 3. Start Infrastructure (Qdrant + Redis)
+### 3. Start the Docker Stack
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 ```
 
-- **Qdrant Dashboard**: http://localhost:6333/dashboard
-- **Redis**: localhost:6379
-
-### 4. Start the ARQ Worker (Background Ingestion)
-
-Open a **second terminal**:
+Compose runs migrations and model-cache initialization before starting the API
+and worker. Check readiness with:
 
 ```bash
-python -m arq src.worker.WorkerSettings
+docker compose ps
+curl http://localhost:8000/ready
 ```
 
-The worker loads BGE-M3 once and processes all ingestion jobs from Redis.
+The Compose stack already starts both the API and ARQ worker. For local
+development outside Docker, run `python -m arq src.worker.WorkerSettings` and
+`python main.py` in separate terminals.
 
-### 5. Start the API Server
+> **Note**: First deployment downloads several gigabytes of model weights. API readiness remains 503 until CPU model warm-up completes; subsequent starts reuse the named model-cache volume.
 
-```bash
-python main.py
-# → API:   http://localhost:8000
-# → UI:    http://localhost:8000          (chat interface)
-# → Docs:  http://localhost:8000/docs     (Swagger UI)
-# → Redoc: http://localhost:8000/redoc
-```
-
-> **Note**: On first startup, the server warms up BGE-M3 and the reranker by running dummy inference to preload GPU VRAM. This takes ~30–90 seconds — subsequent requests are fast.
-
-### 6. Ingest Documents
+### 4. Ingest Documents
 
 **Via the chat UI** (drag-and-drop):
 - Open http://localhost:8000 and use the file upload button.
@@ -169,7 +167,7 @@ python scripts/ingest.py --docs ./data/report.pdf
 # Multiple sources (files, directories, URLs)
 python scripts/ingest.py --docs ./data/ https://example.com/docs
 
-# Reset collection and re-ingest everything
+# Replace documents in the default user/project and re-ingest
 python scripts/ingest.py --docs ./data/ --reset
 ```
 
@@ -177,14 +175,16 @@ python scripts/ingest.py --docs ./data/ --reset
 ```bash
 # Upload a file (returns job_id immediately)
 curl -X POST http://localhost:8000/ingest/files \
+  -H "Authorization: Bearer <access_token>" \
   -F "files=@./data/report.pdf" \
   -F "project_id=my_project"
 
 # Poll for completion
-curl http://localhost:8000/ingest/status/<job_id>
+curl -H "Authorization: Bearer <access_token>" \
+  http://localhost:8000/ingest/status/<job_id>
 ```
 
-### 7. Query
+### 5. Query
 
 **Via the chat UI**:
 - Type your question in the chat interface at http://localhost:8000.
@@ -200,11 +200,13 @@ python scripts/query.py "Summarize key findings" --show-chunks --top-k 20 --top-
 ```bash
 # Blocking query
 curl -X POST http://localhost:8000/query \
+  -H "Authorization: Bearer <access_token>" \
   -H "Content-Type: application/json" \
   -d '{"question": "What is the main conclusion?", "project_id": "default"}'
 
 # Streaming query (SSE)
 curl -N -X POST http://localhost:8000/query/stream \
+  -H "Authorization: Bearer <access_token>" \
   -H "Content-Type: application/json" \
   -d '{"question": "Summarize the document", "project_id": "default"}'
 ```
@@ -213,13 +215,32 @@ curl -N -X POST http://localhost:8000/query/stream \
 
 ## 📡 API Reference
 
+All document, project, ingestion-status, and query endpoints require
+`Authorization: Bearer <access_token>`. Register with `/auth/register` and obtain
+a token from `/auth/login` (JSON) or `/auth/token` (OAuth2 form).
+
+The private-beta deployment is invite-only. An administrator creates a one-time
+email-bound invite with `python scripts/create_invite.py --email user@example.com
+--base-url https://your-domain`; the recipient completes registration from that
+link. Browser access tokens are short-lived and remain in memory; a secure,
+rotating refresh cookie restores the session after a page reload.
+
 ### System
 
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/` | Chat UI (served from `ui.html`) |
-| `GET` | `/health` | Health check — Qdrant + Redis connectivity |
-| `GET` | `/docs` | Swagger interactive API docs |
+| `GET` | `/health` | Status — Qdrant + Redis + PostgreSQL + AI models |
+| `GET` | `/ready` | Readiness check; returns 503 until all dependencies are ready |
+| `GET` | `/docs` | Swagger interactive API docs (disabled in production) |
+
+### Projects
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/projects` | List projects owned by the authenticated user |
+| `POST` | `/projects` | Create an owned project; duplicate keys return 409 |
+| `DELETE` | `/projects/{project_id}` | Delete an owned project and its vectors |
 
 ### Collection Management
 
@@ -228,7 +249,7 @@ curl -N -X POST http://localhost:8000/query/stream \
 | `GET` | `/collection` | Qdrant collection stats (point count, status) |
 | `GET` | `/documents` | List all projects and their ingested files |
 | `GET` | `/documents/content` | Get reconstructed text of a specific file |
-| `DELETE` | `/collection/reset` | ⚠️ Drop and recreate the entire collection |
+| `DELETE` | `/collection/reset` | Delete only the authenticated user's documents |
 | `DELETE` | `/collection/delete_file` | Delete a specific file from a project |
 
 ### Ingestion
@@ -236,7 +257,7 @@ curl -N -X POST http://localhost:8000/query/stream \
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/ingest/files` | Upload files (PDF, DOCX, MD, TXT) — async job |
-| `POST` | `/ingest/urls` | Ingest from URLs or local paths — async job |
+| `POST` | `/ingest/urls` | Ingest validated public HTTP(S) URLs — async job |
 | `GET` | `/ingest/status/{job_id}` | Poll job status: `queued \| running \| complete \| failed` |
 
 ### Query
@@ -270,7 +291,7 @@ All settings are loaded from `.env` via Pydantic `BaseSettings`. Copy `.env.exam
 | Variable | Default | Description |
 |---|---|---|
 | `GOOGLE_API_KEY` | **required** | Google Gemini API key |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model name (`gemini-1.5-pro`, `gemini-2.0-flash`, etc.) |
+| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model name; set explicitly for your deployment |
 | `QDRANT_URL` | `http://localhost:6333` | Qdrant REST endpoint |
 | `QDRANT_COLLECTION` | `doc_rag` | Qdrant collection name |
 | `QDRANT_API_KEY` | _(blank)_ | API key for Qdrant Cloud (leave empty for local) |
@@ -287,7 +308,9 @@ All settings are loaded from `.env` via Pydantic `BaseSettings`. Copy `.env.exam
 | `API_HOST` | `0.0.0.0` | FastAPI bind host |
 | `API_PORT` | `8000` | FastAPI bind port |
 | `API_RELOAD` | `true` | Uvicorn hot reload (disable in production) |
-| `REDIS_URL` | `redis://localhost:6379` | Redis connection URL for ARQ |
+| `API_DOCS_ENABLED` | `true` | Expose OpenAPI/Swagger; disabled in Docker production mode |
+| `UPLOAD_TMP_ROOT` | `./data/uploads` | Shared API/worker upload staging root |
+| `REDIS_URL` | `redis://localhost:6379` | Authenticated Redis connection URL for ARQ |
 
 ### Tuning Tips
 
@@ -340,7 +363,7 @@ doc_rag/
 │   └── profile_pipeline.py         # Latency profiling — benchmark each stage
 │
 ├── data/                           # Place your documents here (gitignored)
-└── qdrant_storage/                 # Qdrant persistence volume (gitignored)
+└── backups/                        # Exported database snapshots (gitignored)
 ```
 
 ---
@@ -349,35 +372,70 @@ doc_rag/
 
 | Format | Extension(s) | Loader |
 |---|---|---|
-| PDF | `.pdf` | PyPDFLoader (LangChain) |
-| Word | `.docx`, `.doc` | Docx2txtLoader |
-| Markdown | `.md`, `.markdown` | UnstructuredMarkdownLoader |
-| Plain text | `.txt`, `.text` | TextLoader |
-| Web pages | `http://`, `https://` | WebBaseLoader (BeautifulSoup) |
+| PDF | `.pdf` | pypdf |
+| Word | `.docx` | python-docx |
+| Markdown | `.md`, `.markdown` | Safe text decoder |
+| Plain text | `.txt`, `.text` | Safe text decoder |
+| Web pages | `http://`, `https://` | requests + BeautifulSoup with SSRF/size/timeout controls |
 | Directory | (any path) | Recursive glob over all above |
 
 ---
 
 ## 🐳 Docker Services
 
-The `docker-compose.yml` starts two services:
+The base Compose stack defines eight services:
 
 | Service | Port | Purpose |
 |---|---|---|
 | `qdrant` | `6333` (REST), `6334` (gRPC) | Vector database — stores embeddings and metadata |
 | `redis` | `6379` | Task queue broker for ARQ background jobs |
+| `postgres` | `5432` | Users, projects, and ownership metadata |
+| `migrate` | internal, one-shot | Applies Alembic migrations before application startup |
+| `models` | internal, one-shot | Pre-fetches BGE embedding/reranker model files |
+| `uploads-init` | internal, one-shot | Applies least-privilege ownership to the shared upload volume |
+| `api` | `8000` | FastAPI, UI, retrieval, reranking, and generation |
+| `worker` | internal | ARQ document ingestion worker |
 
-Qdrant data is persisted to `./qdrant_storage/`. Redis data is persisted to a named volume (`redis_data`).
+Qdrant, Redis, PostgreSQL, model cache, and upload staging use named Docker
+volumes. Uploads are shared only between API and worker and are removed after
+job completion.
 
 ```bash
-docker compose up -d      # Start
+docker compose up -d --build  # Build and start
 docker compose down       # Stop
 docker compose down -v    # Stop + delete volumes (⚠️ erases all data)
+```
+
+For an internet-facing deployment, set `APP_DOMAIN` and use the Caddy overlay:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.production.yml up -d
+```
+
+### Backup and Restore
+
+```bash
+# PostgreSQL dump + Qdrant snapshot with SHA-256 checksums
+python scripts/backup_stack.py
+
+# Dry-run, then restore into a new collection
+python scripts/restore_qdrant_snapshot.py backups/<timestamp>/<snapshot> --collection restore_test
+python scripts/restore_qdrant_snapshot.py backups/<timestamp>/<snapshot> --collection restore_test --apply
 ```
 
 ---
 
 ## 🧑‍💻 Development
+
+Install development tools and run the verification suite:
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+ruff check src tests scripts main.py alembic
+```
+
+Benchmark-only dependencies live in `requirements-eval.txt`.
 
 ### Running without Docker (CPU-only, no background worker)
 
@@ -410,8 +468,17 @@ Pydantic `BaseSettings` reads values in this order (highest priority first):
 
 - **Never commit `.env`** — it contains your `GOOGLE_API_KEY`. It is gitignored by default.
 - Set `API_RELOAD=false` in production.
-- For public deployments, restrict CORS origins in `src/api/app.py` (currently set to `["*"]`).
+- Set `ENVIRONMENT=production`, configure a random `JWT_SECRET_KEY`, and set explicit `CORS_ORIGINS`.
+- Run `scripts/bootstrap_secrets.py`; production rejects unauthenticated Redis/Qdrant and default database credentials.
+- Use `docker-compose.production.yml` so only Caddy publishes host ports and terminates TLS.
+- Public URL ingestion rejects private, loopback, link-local, and reserved targets by default.
+- Uploaded files are extension, size, and count constrained through environment settings.
 - Use `QDRANT_API_KEY` when deploying Qdrant Cloud.
+- Production registration, login, queries, and ingestion are Redis rate-limited.
+  The production overlay trusts forwarded client IPs only because it removes the
+  API host port and exposes Caddy as the sole public proxy.
+- Follow [the production runbook](docs/production-runbook.md) for VPS setup,
+  encrypted S3-compatible backups, restore drills, monitoring, and rollback.
 
 ---
 

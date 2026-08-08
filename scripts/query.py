@@ -52,6 +52,8 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Print the retrieved & reranked chunks used to generate the answer.",
     )
+    parser.add_argument("--project-id", default="default", help="Project namespace (default: default).")
+    parser.add_argument("--user-id", default="default", help="Owner namespace (default: default).")
     return parser.parse_args()
 
 
@@ -66,6 +68,8 @@ def main() -> None:
         print("[Answer - streaming]\n")
         for item in pipeline.stream_query(
             question=args.question,
+            project_id=args.project_id,
+            user_id=args.user_id,
             top_k=args.top_k,
             top_n=args.top_n,
         ):
@@ -75,6 +79,8 @@ def main() -> None:
     else:
         result = pipeline.query(
             question=args.question,
+            project_id=args.project_id,
+            user_id=args.user_id,
             top_k=args.top_k,
             top_n=args.top_n,
         )

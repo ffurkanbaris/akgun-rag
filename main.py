@@ -9,6 +9,7 @@ Or directly with uvicorn:
 """
 
 import uvicorn
+
 from src.config import get_settings
 
 if __name__ == "__main__":

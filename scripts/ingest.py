@@ -16,7 +16,6 @@ from pathlib import Path
 # Allow running from project root
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from loguru import logger
 
 from src.ingestion.pipeline import IngestionPipeline
 
@@ -38,6 +37,8 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Drop and recreate the Qdrant collection before ingesting.",
     )
+    parser.add_argument("--project-id", default="default", help="Project namespace (default: default).")
+    parser.add_argument("--user-id", default="default", help="Owner namespace (default: default).")
     return parser.parse_args()
 
 
@@ -45,7 +46,12 @@ def main() -> None:
     args = parse_args()
 
     pipeline = IngestionPipeline()
-    stats = pipeline.ingest(sources=args.docs, reset_collection=args.reset)
+    stats = pipeline.ingest(
+        sources=args.docs,
+        project_id=args.project_id,
+        user_id=args.user_id,
+        reset_collection=args.reset,
+    )
 
     print("\n✅ Ingestion complete!")
     print(f"   Sources processed : {stats['sources']}")

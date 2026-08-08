@@ -1,0 +1,65 @@
+services:
+  qdrant:
+    ports: !reset []
+    networks: [backend]
+
+  redis:
+    ports: !reset []
+    networks: [backend]
+
+  postgres:
+    ports: !reset []
+    networks: [backend]
+
+  migrate:
+    env_file:
+      - /etc/doc-rag/app.env
+    environment:
+      - ENVIRONMENT=production
+    networks: [backend]
+
+  api:
+    env_file:
+      - /etc/doc-rag/app.env
+    ports: !reset []
+    expose: ["8000"]
+    networks: [backend, edge, egress]
+    environment:
+      - ENVIRONMENT=production
+      - TRUST_PROXY_HEADERS=true
+    command: uvicorn src.api.app:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=*
+
+  worker:
+    env_file:
+      - /etc/doc-rag/app.env
+    networks: [backend, egress]
+    environment:
+      - ENVIRONMENT=production
+      - TRUST_PROXY_HEADERS=true
+
+  caddy:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    environment:
+      - APP_DOMAIN=${APP_DOMAIN:?Set APP_DOMAIN to the public DNS name}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [edge]
+
+networks:
+  backend:
+    internal: true
+  edge:
+  egress:
+
+volumes:
+  caddy_data:
+  caddy_config:

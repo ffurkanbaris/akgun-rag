@@ -3,570 +3,2088 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>DocRAG — Minimalist Search</title>
+<title>DocRAG — Workspace Console</title>
+<meta name="description" content="DocRAG — Belgelerinize akıllı sorular sorun, anında cevap alın.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<!-- Marked.js CDN for Markdown Rendering -->
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&display=swap');
+  /* ═══════════════════════════════════════════════════════════════════════════
+     CLEAN & WARM MINIMALIST WORKSPACE (NOTION / ARC AESTHETIC)
+     ═══════════════════════════════════════════════════════════════════════════ */
 
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
   :root {
-    --bg: #09090b;
-    --surface: rgba(24, 24, 27, 0.7);
-    --surface-solid: #18181b;
-    --border: rgba(255, 255, 255, 0.1);
-    --accent: #e4e4e7;
-    --accent-glow: rgba(255, 255, 255, 0.05);
-    --text: #fafafa;
-    --muted: #a1a1aa;
-    --radius: 16px;
+    /* ── Warm Paper Palette ── */
+    --bg:              #fbf9f5;
+    --surface-1:       #ffffff;
+    --surface-2:       #f4f1ea;
+    --surface-3:       #eae6dc;
+    --surface-hover:   #e4dfd3;
+
+    /* ── Accent Colors (Warm Ochre / Charcoal) ── */
+    --accent:          #c25e00;
+    --accent-hover:    #9f4b00;
+    --accent-dim:      rgba(194, 94, 0, 0.08);
+    --accent-glow:     rgba(194, 94, 0, 0.2);
+
+    --success:         #2e7d32;
+    --success-dim:     rgba(46, 125, 50, 0.08);
+    --error:           #c62828;
+    --error-dim:       rgba(198, 40, 40, 0.08);
+    --warning:         #d84315;
+    --warning-dim:     rgba(216, 67, 21, 0.08);
+
+    /* ── Borders & Shadows ── */
+    --border:          #e6e1d5;
+    --border-strong:   #d4cdbd;
+    --shadow-sm:       0 1px 2px rgba(60, 50, 30, 0.04);
+    --shadow-md:       0 4px 16px rgba(60, 50, 30, 0.06), 0 1px 3px rgba(60, 50, 30, 0.03);
+    --shadow-lg:       0 12px 36px rgba(40, 30, 15, 0.1), 0 2px 8px rgba(40, 30, 15, 0.04);
+
+    /* ── Typography Text Colors ── */
+    --text:            #24211d;
+    --text-secondary:  #5e584f;
+    --text-muted:      #8c8477;
+    --text-inverse:    #ffffff;
+
+    /* ── Radii ── */
+    --radius-sm:       8px;
+    --radius-md:       12px;
+    --radius-lg:       18px;
+    --radius-full:     9999px;
+
+    /* ── Transitions ── */
+    --ease:            cubic-bezier(0.16, 1, 0.3, 1);
+    --duration:        180ms;
   }
 
+  html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+
   body {
-    font-family: 'Outfit', sans-serif;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     background: var(--bg);
     color: var(--text);
     height: 100vh;
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    line-height: 1.6;
   }
 
-  /* ── Custom Scrollbar ── */
-  ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.15);
-    border-radius: 99px;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.25);
-  }
+  /* ── Custom Warm Scrollbar ── */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: var(--radius-full); }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
 
-  /* ── Header ── */
+  /* ═══════════════════════════════════════════════════════════════════════════
+     HEADER
+     ═══════════════════════════════════════════════════════════════════════════ */
+
   .header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 16px 24px;
-    z-index: 10;
+    padding: 12px 24px;
+    background: var(--surface-1);
+    border-bottom: 1px solid var(--border);
+    z-index: 20;
+    flex-shrink: 0;
+    box-shadow: var(--shadow-sm);
   }
-  .menu-btn {
-    background: transparent;
+
+  .header-left, .header-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .brand-logo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: 'Newsreader', Georgia, serif;
+    font-weight: 500;
+    font-size: 20px;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .brand-tag {
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border: 1px solid var(--accent);
+    background: var(--accent-dim);
+    border-radius: 6px;
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .project-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--surface-2);
+    padding: 4px 12px;
+    border-radius: var(--radius-full);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+  }
+  .project-badge .badge-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  .icon-btn {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all var(--duration) var(--ease);
+    flex-shrink: 0;
+    box-shadow: var(--shadow-sm);
+  }
+  .icon-btn:hover {
+    background: var(--surface-2);
+    color: var(--text);
+    border-color: var(--border-strong);
+    transform: translateY(-1px);
+  }
+  .icon-btn svg { width: 17px; height: 17px; stroke-width: 1.8; }
+
+  .auth-btn {
+    background: var(--surface-2);
     border: 1px solid var(--border);
     color: var(--text);
-    width: 40px; height: 40px;
-    border-radius: 50%;
+    padding: 7px 16px;
+    border-radius: var(--radius-sm);
+    font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
     cursor: pointer;
-    font-size: 16px;
-    display: flex; align-items: center; justify-content: center;
-    transition: 0.2s;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: all var(--duration) var(--ease);
+    box-shadow: var(--shadow-sm);
   }
-  .menu-btn:hover { background: var(--surface-solid); }
-  .header-center {
-    font-weight: 500; letter-spacing: 0.05em; color: var(--text);
-    display: flex; align-items: center; gap: 8px;
+  .auth-btn:hover {
+    background: var(--text);
+    color: var(--text-inverse);
+    border-color: var(--text);
+    transform: translateY(-1px);
   }
-  .active-badge {
-    background: rgba(255,255,255,0.1);
-    padding: 4px 10px;
-    border-radius: 20px;
-    font-size: 12px;
-    color: var(--muted);
+  .auth-btn svg { width: 15px; height: 15px; stroke-width: 2; }
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     SPLIT-PANE WORKSPACE ARCHITECTURE
+     ═══════════════════════════════════════════════════════════════════════════ */
+
+  .app-container {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+    position: relative;
   }
 
-  /* ── Drawer (Sidebar) ── */
-  .drawer-overlay {
-    position: fixed; inset: 0; background: rgba(0,0,0,0.5);
-    backdrop-filter: blur(4px); z-index: 99;
-    opacity: 0; pointer-events: none; transition: 0.3s;
+  /* ── Persistent Left Sidebar ── */
+  .sidebar {
+    width: 310px;
+    min-width: 270px;
+    background: var(--surface-1);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transition: margin-left var(--duration) var(--ease);
+    z-index: 10;
   }
-  .drawer-overlay.open { opacity: 1; pointer-events: auto; }
-  
-  .drawer {
-    position: fixed; top: 0; left: -320px; bottom: 0; width: 320px;
-    background: var(--surface-solid); border-right: 1px solid var(--border);
-    z-index: 100; transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    padding: 24px; display: flex; flex-direction: column; gap: 24px;
+  .sidebar.collapsed {
+    margin-left: -310px;
+  }
+
+  .sidebar-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sidebar-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+  }
+
+  .sidebar-body {
+    flex: 1;
     overflow-y: auto;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
   }
-  .drawer.open { transform: translateX(320px); }
-  
-  .drawer-header { display: flex; justify-content: space-between; align-items: center; }
-  .drawer-title { font-weight: 600; font-size: 18px; }
-  .close-btn { background: transparent; border: none; color: var(--muted); font-size: 20px; cursor: pointer; }
-  .close-btn:hover { color: var(--text); }
 
-  /* Modal */
-  .modal {
-    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
-    width: 90%; max-width: 600px; max-height: 80vh;
-    background: var(--surface-solid); border: 1px solid var(--border);
-    border-radius: 16px; padding: 24px; z-index: 100;
-    display: none; flex-direction: column; overflow-y: auto;
-    box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+  .sidebar-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
-  .modal.open { display: flex; }
 
-  /* Drawer Contents */
-  .section-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin-bottom: 12px; }
-  
-  .status-row { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 8px; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
-  .dot.green { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
-  .dot.yellow { background: #facc15; }
-  .dot.red { background: #f87171; }
-
-  .input-text {
-    width: 100%; background: transparent; border: 1px solid var(--border);
-    border-radius: 8px; padding: 10px 12px; color: var(--text); font-family: inherit; font-size: 14px;
-    outline: none; transition: 0.2s;
+  .sidebar-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
   }
-  .input-text:focus { border-color: #fff; }
+
+  .field-help {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.3;
+  }
+
+  .project-create-grid {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px;
+  }
+  .project-display-name {
+    grid-column: 1 / -1;
+  }
+
+  /* ── Form Inputs ── */
+  .input-field {
+    width: 100%;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 9px 13px;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+    outline: none;
+    transition: all var(--duration) var(--ease);
+  }
+  .input-field::placeholder { color: var(--text-muted); }
+  .input-field:focus { border-color: var(--accent); background: var(--surface-1); box-shadow: 0 0 0 3px var(--accent-dim); }
 
   .upload-zone {
-    border: 1px dashed var(--border); border-radius: 12px;
-    padding: 20px; text-align: center; cursor: pointer; transition: 0.2s;
+    border: 1.5px dashed var(--border-strong);
+    border-radius: var(--radius-sm);
+    padding: 20px 14px;
+    text-align: center;
+    cursor: pointer;
+    transition: all var(--duration) var(--ease);
+    background: var(--bg);
   }
-  .upload-zone:hover { border-color: #fff; background: rgba(255,255,255,0.02); }
-  .upload-zone p { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .upload-zone:hover {
+    border-color: var(--accent);
+    background: var(--surface-2);
+  }
+  .upload-icon {
+    width: 34px; height: 34px;
+    margin: 0 auto 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent);
+    background: var(--accent-dim);
+    border-radius: var(--radius-full);
+  }
+  .upload-icon svg { width: 18px; height: 18px; stroke-width: 2; }
+  .upload-text {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .upload-hint {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
 
+  .selected-files-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 6px;
+  }
+  .selected-file-chip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    background: var(--surface-2);
+    padding: 5px 10px;
+    border-radius: 6px;
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+  }
+
+  .progress-bar {
+    height: 4px;
+    background: var(--surface-3);
+    border-radius: var(--radius-full);
+    margin-top: 8px;
+    overflow: hidden;
+    display: none;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width var(--duration) var(--ease);
+  }
+
+  .url-row { display: flex; gap: 6px; }
+
+  /* ── Buttons ── */
   .btn {
-    background: #fff; color: #000; border: none; padding: 10px 16px;
-    border-radius: 8px; font-weight: 500; cursor: pointer; transition: 0.2s;
-    font-family: inherit; width: 100%; display: flex; justify-content: center;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 16px;
+    border-radius: var(--radius-sm);
+    font-size: 12.5px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all var(--duration) var(--ease);
+    border: none;
+    white-space: nowrap;
+    box-shadow: var(--shadow-sm);
   }
-  .btn:hover { opacity: 0.9; transform: translateY(-1px); }
-  .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
-  .btn-outline:hover { border-color: #fff; background: rgba(255,255,255,0.05); }
-
-  .progress-bar { height: 2px; background: var(--border); border-radius: 2px; margin-top: 8px; overflow: hidden; }
-  .progress-fill { height: 100%; width: 0%; background: #fff; transition: width 0.3s; }
-
-  .doc-list { display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto; }
-  .doc-item {
-    border: 1px solid var(--border); border-radius: 8px; padding: 12px;
-    transition: 0.2s;
+  .btn-primary {
+    background: var(--accent);
+    color: #ffffff;
   }
-  .doc-item:hover { border-color: #fff; }
-  .doc-item.active { border-color: #fff; background: rgba(255,255,255,0.05); }
-  .doc-name { font-weight: 500; font-size: 14px; margin-bottom: 4px; cursor: pointer; }
-  .doc-meta { font-size: 11px; color: var(--muted); cursor: pointer; }
+  .btn-primary:hover {
+    background: var(--accent-hover);
+    transform: translateY(-1px);
+    box-shadow: 0 3px 10px var(--accent-glow);
+  }
+  .btn-outline {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    color: var(--text);
+  }
+  .btn-outline:hover {
+    background: var(--surface-2);
+    border-color: var(--border-strong);
+  }
+  .btn-danger {
+    background: var(--surface-1);
+    border: 1px solid var(--error-dim);
+    color: var(--error);
+  }
+  .btn-danger:hover {
+    border-color: var(--error);
+    background: var(--error-dim);
+  }
+  .btn-block { width: 100%; }
 
-  /* ── Main Layout ── */
-  .main-wrapper {
-    flex: 1; display: flex; flex-direction: column;
-    align-items: center; position: relative;
-    padding: 0 24px;
-    width: 100%;
+  /* ── Project List ── */
+  .project-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .project-card {
+    padding: 12px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    transition: all var(--duration) var(--ease);
+    box-shadow: var(--shadow-sm);
+  }
+  .project-card:hover { border-color: var(--border-strong); }
+  .project-card.active {
+    border-color: var(--accent);
+    background: var(--surface-1);
+    box-shadow: inset 3px 0 0 var(--accent), var(--shadow-sm);
+  }
+  .project-header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: pointer;
+  }
+  .project-name {
+    font-weight: 600;
+    font-size: 13px;
+    color: var(--text);
+  }
+  .project-meta {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+  .project-files {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .file-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 8px;
+    border-radius: 6px;
+    background: var(--surface-2);
+  }
+  .file-item-name {
+    font-size: 11px;
+    color: var(--text-secondary);
+    max-width: 170px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .file-item-actions { display: flex; gap: 4px; }
+  .source-row { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1; }
+  .source-select { accent-color: var(--accent); width: 14px; height: 14px; flex: 0 0 auto; }
+  .source-status { font-size: 10px; color: var(--text-muted); margin-left: auto; white-space: nowrap; }
+  .source-status.ready { color: var(--success); }
+  .source-status.failed { color: var(--error); }
+  .source-status.partial { color: var(--warning); }
+  .file-btn {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .file-btn:hover { color: var(--text); background: var(--surface-3); }
+  .file-btn svg { width: 13px; height: 13px; stroke-width: 2; }
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     MAIN CONSOLE / CHAT AREA
+     ═══════════════════════════════════════════════════════════════════════════ */
+
+  .main-console {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 24px;
     overflow-y: auto;
+    position: relative;
+    background: var(--bg);
   }
-  .main-wrapper.centered .content-container { justify-content: center; }
-  .main-wrapper.chatted .content-container { justify-content: flex-start; padding-bottom: 24px; }
 
-  .content-container { width: 100%; max-width: 800px; display: flex; flex-direction: column; }
-
-  /* Empty State */
-  .hero { text-align: center; margin-bottom: 40px; animation: fadeIn 0.8s ease; }
-  .hero h1 { font-size: 42px; font-weight: 400; letter-spacing: -0.02em; margin-bottom: 12px; }
-  .hero p { color: var(--muted); font-size: 16px; }
-  @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-
-  /* Chat Area */
-  .chat-area {
-    width: 100%; max-width: 800px; margin: 0 auto;
-    display: none; flex-direction: column; gap: 32px;
-    padding: 24px 0 40px 0;
+  .console-wrapper {
+    width: 100%;
+    max-width: 780px;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
   }
-  .chat-area::-webkit-scrollbar { display: none; }
-  .main-wrapper.chatted .chat-area { display: flex; }
-  .main-wrapper.chatted .hero { display: none; }
 
-  .msg { display: flex; gap: 16px; animation: msgFade 0.4s ease; }
-  @keyframes msgFade { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
-  
-  .avatar {
-    width: 28px; height: 28px; border-radius: 6px;
-    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-    font-size: 14px; border: 1px solid var(--border);
+  /* ── Warm Hero State ── */
+  .hero-container {
+    margin: auto 0;
+    text-align: center;
+    padding: 48px 0;
   }
-  .msg.user .avatar { background: var(--surface-solid); }
-  .msg.ai .avatar { background: #fff; color: #000; border: none; }
-
-  .bubble { flex: 1; font-size: 15px; line-height: 1.7; color: var(--text); font-weight: 300; }
-  .msg.user .bubble { font-size: 18px; font-weight: 400; }
-  
-  .sources { margin-top: 16px; }
-  .source-chip {
-    display: inline-block; border: 1px solid var(--border); border-radius: 4px;
-    padding: 4px 8px; font-size: 12px; color: var(--muted); margin: 4px 4px 0 0;
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 14px;
+    border-radius: var(--radius-full);
+    background: var(--surface-1);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    margin-bottom: 18px;
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-sm);
   }
-  
-  .chunks-toggle { font-size: 12px; color: var(--muted); cursor: pointer; margin-top: 12px; display: inline-block; border-bottom: 1px dashed var(--muted); }
-  .chunks-list { display: none; margin-top: 12px; }
-  .chunks-list.open { display: block; }
-  .chunk-item { background: rgba(255,255,255,0.02); border-left: 2px solid var(--border); padding: 12px; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
-
-  .thinking { display: flex; gap: 6px; color: var(--muted); font-size: 14px; align-items: center; }
-  .dot-pulse { width: 4px; height: 4px; background: var(--muted); border-radius: 50%; animation: pulse 1.5s infinite; }
-  .dot-pulse:nth-child(2) { animation-delay: 0.2s; }
-  .dot-pulse:nth-child(3) { animation-delay: 0.4s; }
-  @keyframes pulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
-
-  /* Search Box */
-  .search-container {
-    width: 100%; max-width: 800px;
-    background: var(--surface); backdrop-filter: blur(12px);
-    border: 1px solid var(--border); border-radius: 24px;
-    padding: 12px 16px; display: flex; gap: 12px; align-items: center;
-    box-shadow: 0 12px 40px rgba(0,0,0,0.5);
-    transition: 0.3s;
-    position: sticky; bottom: 24px; margin-bottom: 24px; flex-shrink: 0;
+  .hero-title {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 38px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    margin-bottom: 12px;
   }
-  .search-container:focus-within { border-color: rgba(255,255,255,0.3); }
-
-  #prompt {
-    flex: 1; background: transparent; border: none; outline: none;
-    color: var(--text); font-family: inherit; font-size: 16px;
-    resize: none; max-height: 200px; line-height: 1.5; padding: 4px 0;
+  .hero-sub {
+    font-size: 15px;
+    color: var(--text-secondary);
+    max-width: 500px;
+    margin: 0 auto 32px;
+    line-height: 1.6;
   }
-  #prompt::placeholder { color: var(--muted); }
+
+  .hero-features {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .feature-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    padding: 7px 14px;
+    border-radius: var(--radius-md);
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    box-shadow: var(--shadow-sm);
+  }
+
+  /* ── Messages Stream ── */
+  .chat-stream {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    width: 100%;
+    padding-bottom: 28px;
+  }
+
+  .msg-row {
+    display: flex;
+    gap: 16px;
+    width: 100%;
+    position: relative;
+  }
+  .msg-row.user { justify-content: flex-end; }
+
+  .msg-avatar {
+    width: 32px; height: 32px;
+    border-radius: var(--radius-full);
+    border: 1px solid var(--border);
+    background: var(--surface-1);
+    color: var(--text);
+    font-size: 11px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-shadow: var(--shadow-sm);
+  }
+  .msg-row.ai .msg-avatar {
+    background: var(--accent);
+    color: #ffffff;
+    border-color: var(--accent);
+  }
+
+  .msg-content {
+    max-width: 86%;
+    font-size: 14.5px;
+    line-height: 1.7;
+    color: var(--text);
+    position: relative;
+  }
+  .msg-row.user .msg-content {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    padding: 14px 18px;
+    border-radius: 16px 16px 4px 16px;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .msg-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    opacity: 0.7;
+    transition: opacity var(--duration) var(--ease);
+  }
+  .msg-row:hover .msg-actions { opacity: 1; }
+
+  .action-icon-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 3px 6px;
+    border-radius: 4px;
+    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    transition: all var(--duration) var(--ease);
+  }
+  .action-icon-btn:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+  .action-icon-btn svg { width: 13px; height: 13px; stroke-width: 1.8; }
+
+  .msg-timestamp {
+    font-size: 10.5px;
+    color: var(--text-muted);
+    margin-left: auto;
+  }
+
+  /* Markdown Styles inside AI Messages */
+  .markdown-body p { margin-bottom: 0.9em; }
+  .markdown-body p:last-child { margin-bottom: 0; }
+  .markdown-body h1, .markdown-body h2, .markdown-body h3, .markdown-body h4 {
+    font-family: 'Newsreader', Georgia, serif;
+    color: var(--text);
+    margin-top: 1.1em;
+    margin-bottom: 0.5em;
+    font-weight: 500;
+  }
+  .markdown-body ul, .markdown-body ol {
+    margin-left: 1.4em;
+    margin-bottom: 0.9em;
+  }
+  .markdown-body code {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12.5px;
+    background: var(--surface-2);
+    padding: 2px 6px;
+    border-radius: 4px;
+    color: var(--accent);
+    border: 1px solid var(--border);
+  }
+  .markdown-body pre {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    padding: 14px;
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    margin: 12px 0;
+    box-shadow: var(--shadow-sm);
+  }
+  .markdown-body pre code {
+    background: transparent;
+    padding: 0;
+    color: var(--text);
+    border: none;
+  }
+
+  .sources-box {
+    margin-top: 14px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .source-tag {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    padding: 4px 10px;
+    border-radius: 6px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all var(--duration) var(--ease);
+    box-shadow: var(--shadow-sm);
+  }
+  .source-tag:hover {
+    background: var(--accent);
+    color: #ffffff;
+    border-color: var(--accent);
+  }
+
+  .chunks-btn {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    cursor: pointer;
+    margin-top: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .chunks-btn:hover { color: var(--text); }
+  .chunks-btn svg { width: 14px; height: 14px; transition: transform var(--duration) var(--ease); }
+  .chunks-btn.open svg { transform: rotate(180deg); }
+
+  .chunks-container {
+    display: none;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    flex-direction: column;
+    gap: 8px;
+  }
+  .chunks-container.open { display: flex; }
+
+  .chunk-card {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    padding: 12px;
+    border-radius: var(--radius-sm);
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--text-secondary);
+    box-shadow: var(--shadow-sm);
+  }
+  .chunk-card-header {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+    text-transform: uppercase;
+  }
+
+  /* ── Thinking Indicator ── */
+  .thinking-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13.5px;
+    color: var(--accent);
+    font-weight: 500;
+  }
+  .thinking-dots span {
+    display: inline-block;
+    width: 5px; height: 5px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: blink 1.4s infinite ease-in-out both;
+  }
+  .thinking-dots span:nth-child(2) { animation-delay: 0.2s; }
+  .thinking-dots span:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: 0.2; } 40% { opacity: 1; } }
+
+  /* ── Input Box ── */
+  .input-container {
+    width: 100%;
+    max-width: 780px;
+    background: var(--surface-1);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: auto;
+    transition: all var(--duration) var(--ease);
+    box-shadow: var(--shadow-md);
+  }
+  .input-container:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-dim), var(--shadow-md); }
+
+  .input-textarea {
+    width: 100%;
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 15px;
+    resize: none;
+    outline: none;
+    max-height: 180px;
+    line-height: 1.6;
+  }
+  .input-textarea::placeholder { color: var(--text-muted); }
+
+  .input-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .pill-group { display: flex; gap: 8px; }
+  .action-pill {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    padding: 5px 12px;
+    border-radius: var(--radius-full);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all var(--duration) var(--ease);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .action-pill:hover {
+    background: var(--surface-1);
+    color: var(--text);
+    border-color: var(--accent);
+  }
+  .action-pill svg { width: 13px; height: 13px; stroke-width: 2; }
 
   .send-btn {
-    background: #fff; color: #000; width: 32px; height: 32px;
-    border-radius: 50%; border: none; cursor: pointer;
-    display: flex; align-items: center; justify-content: center;
-    transition: 0.2s; flex-shrink: 0;
+    background: var(--text);
+    color: var(--surface-1);
+    border: none;
+    width: 36px; height: 36px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all var(--duration) var(--ease);
+    flex-shrink: 0;
+    box-shadow: var(--shadow-sm);
   }
-  .send-btn:hover { transform: scale(1.05); }
-  .send-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+  .send-btn:hover { background: var(--accent); color: #ffffff; transform: translateY(-1px); }
+  .send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .send-btn svg { width: 17px; height: 17px; stroke-width: 2.2; }
 
-  /* Toasts */
-  .toast-container { position: fixed; bottom: 24px; right: 24px; z-index: 1000; display: flex; flex-direction: column; gap: 10px; }
-  .toast { background: var(--surface-solid); border: 1px solid var(--border); padding: 12px 16px; border-radius: 8px; font-size: 14px; animation: slideIn 0.3s ease; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
-  @keyframes slideIn { from { opacity: 0; transform: translateX(20px); } to { opacity: 1; transform: none; } }
+  .stop-btn {
+    background: var(--error);
+    color: #ffffff;
+  }
+  .stop-btn:hover { background: #b71c1c; }
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     MODAL OVERLAYS & DIALOGS
+     ═══════════════════════════════════════════════════════════════════════════ */
+
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(30, 25, 15, 0.4);
+    backdrop-filter: blur(4px);
+    z-index: 999;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration) var(--ease);
+  }
+  .modal-overlay.open { opacity: 1; pointer-events: auto; }
+
+  .auth-modal, .confirm-modal, .file-modal {
+    position: fixed;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%) scale(0.96);
+    width: 100%;
+    max-width: 420px;
+    background: var(--surface-1);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    z-index: 1000;
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: var(--shadow-lg);
+    transition: all var(--duration) var(--ease);
+  }
+  .auth-modal.open, .confirm-modal.open, .file-modal.open {
+    display: flex;
+    transform: translate(-50%, -50%) scale(1);
+  }
+
+  .file-modal { max-width: 700px; }
+
+  .auth-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 24px;
+    border-bottom: 1px solid var(--border);
+  }
+  .auth-modal-title {
+    font-family: 'Newsreader', Georgia, serif;
+    font-size: 20px;
+    font-weight: 500;
+  }
+
+  .auth-modal-body {
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .auth-segmented {
+    display: flex;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 4px;
+  }
+  .auth-tab {
+    flex: 1;
+    padding: 7px 14px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: all var(--duration) var(--ease);
+  }
+  .auth-tab.active {
+    background: var(--surface-1);
+    color: var(--text);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .form-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .auth-error-banner {
+    display: none;
+    padding: 10px 14px;
+    background: var(--error-dim);
+    border: 1px solid var(--error);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    color: var(--error);
+  }
+  .auth-error-banner.visible { display: block; }
+
+  .file-modal-body {
+    padding: 20px;
+    overflow-y: auto;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--text-secondary);
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+    white-space: pre-wrap;
+    max-height: 60vh;
+  }
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     TOAST NOTIFICATIONS
+     ═══════════════════════════════════════════════════════════════════════════ */
+
+  .toast-container {
+    position: fixed;
+    bottom: 24px; right: 24px;
+    z-index: 2000;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    pointer-events: none;
+  }
+  .toast-item {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--accent);
+    padding: 12px 18px;
+    border-radius: var(--radius-sm);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    box-shadow: var(--shadow-lg);
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 360px;
+    animation: toastIn 0.2s var(--ease);
+  }
+  .toast-item.success { border-left-color: var(--success); }
+  .toast-item.error { border-left-color: var(--error); }
+  .toast-item.warning { border-left-color: var(--warning); }
+  .toast-item.info { border-left-color: var(--accent); }
+
+  @keyframes toastIn {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .hidden { display: none !important; }
+
+  /* Shortcuts Hint Footer */
+  .keyboard-hints {
+    display: flex;
+    justify-content: center;
+    gap: 16px;
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 8px;
+  }
+  .kbd {
+    font-family: 'JetBrains Mono', monospace;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    padding: 2px 6px;
+    border-radius: 4px;
+    color: var(--text-secondary);
+    box-shadow: var(--shadow-sm);
+  }
 </style>
 </head>
 <body>
 
-  <!-- Header -->
+  <!-- ═══════════ HEADER ═══════════ -->
   <header class="header">
-    <button class="menu-btn" onclick="toggleDrawer()">☰</button>
-    <div class="header-center">
-      <span>DocRAG</span>
-      <span class="active-badge" id="active-project-label">default</span>
+    <div class="header-left">
+      <button class="icon-btn" id="toggle-sidebar-btn" onclick="toggleSidebar()" title="Sol Menüyü Gizle/Göster (Ctrl+B)">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+      </button>
+      <a href="#" class="brand-logo">
+        <span>DocRAG</span>
+        <span class="brand-tag">Workspace</span>
+      </a>
+      <div class="project-badge">
+        <span class="badge-dot"></span>
+        <span id="active-project-label">default</span>
+        <span id="active-source-count">0 kaynak</span>
+      </div>
     </div>
-    <button class="menu-btn" id="new-chat-btn" onclick="newChat()" title="Yeni Sohbet">✦</button>
+
+    <div class="header-right">
+      <button class="auth-btn" id="auth-btn" onclick="handleAuthButtonClick(event)">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        <span id="auth-btn-text">Giriş Yap</span>
+      </button>
+      <button class="icon-btn" onclick="newChat()" title="Yeni Sohbet (Ctrl+K)">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      </button>
+    </div>
   </header>
 
-  <!-- Overlay & Drawer -->
-  <div class="drawer-overlay" id="drawer-overlay" onclick="toggleDrawer()"></div>
-  <aside class="drawer" id="drawer">
-    <div class="drawer-header">
-      <div class="drawer-title">Ayarlar & Projeler</div>
-      <button class="close-btn" onclick="toggleDrawer()">✕</button>
-    </div>
+  <!-- ═══════════ SPLIT-PANE APP CONTAINER ═══════════ -->
+  <div class="app-container">
 
-    <div>
-      <div class="section-label">Sistem Durumu</div>
-      <div class="status-row">
-        <span><div class="dot" id="dot-qdrant"></div> Veritabanı</span>
-        <span id="badge-qdrant" style="color:var(--muted)">—</span>
-      </div>
-      <div class="status-row">
-        <span><div class="dot yellow" id="dot-docs"></div> Chunk Sayısı</span>
-        <span id="badge-docs" style="color:var(--muted)">—</span>
-      </div>
-    </div>
-
-    <div>
-      <div class="section-label">Belge Yükle</div>
-      <input type="text" id="project-input" class="input-text" placeholder="Proje Adı (Örn: tez-1)" style="margin-bottom:12px;">
-      <div class="upload-zone" id="drop-zone">
-        <p style="font-size: 24px; margin:0 0 8px 0;">📂</p>
-        <p style="margin:0">Sürükle bırak veya tıkla</p>
-      </div>
-      <input type="file" id="file-input" multiple accept=".pdf,.docx,.doc,.md,.txt" style="display:none">
-      <div class="progress-bar" id="upload-progress-bar" style="display:none">
-        <div class="progress-fill" id="upload-progress-fill"></div>
-      </div>
-    </div>
-
-    <div>
-      <div class="section-label">URL'den Yükle</div>
-      <div style="display:flex; gap:8px;">
-        <input type="text" id="url-input" class="input-text" placeholder="https://...">
-        <button class="btn btn-outline" style="width:auto" onclick="ingestURL()">Ekle</button>
-      </div>
-    </div>
-
-    <div style="flex:1">
-      <div class="section-label">Projeler</div>
-      <div class="doc-list" id="doc-list">
-        <div style="font-size:13px;color:var(--muted);">Henüz proje yok.</div>
-      </div>
-    </div>
-
-    <button class="btn btn-outline" onclick="resetCollection()" style="color:#f87171; border-color:rgba(248,113,113,0.3)">
-      Koleksiyonu Sıfırla
-    </button>
-  </aside>
-
-  <!-- Main View -->
-  <main class="main-wrapper centered" id="main-wrapper">
-    <div class="content-container" style="flex:1; display:flex; flex-direction:column; justify-content:center;">
-      
-      <!-- Initial Empty State -->
-      <div class="hero" id="hero">
-        <h1>Ne bilmek istiyorsunuz?</h1>
-        <p>Yüklediğiniz belgelerdeki bilgileri anında arayın ve özetleyin.</p>
+    <!-- ── Left Sidebar (Workspace Panel) ── -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <span class="sidebar-title">Kapsüller & Kaynaklar</span>
       </div>
 
-      <!-- Chat History -->
-      <div class="chat-area" id="chat-area"></div>
-      
-    </div>
+      <div class="sidebar-body">
+        <!-- Yeni Kapsül -->
+        <div class="sidebar-section">
+          <span class="sidebar-label">Yeni Kapsül</span>
+          <form id="project-form" class="project-create-grid" onsubmit="createProject(event)">
+            <input type="hidden" id="new-project-id">
+            <input
+              type="text"
+              id="new-project-name"
+              class="input-field project-display-name"
+              placeholder="Kapsül adı"
+              maxlength="255"
+              autocomplete="off"
+              required
+            >
+            <button type="submit" class="btn btn-primary btn-block" id="project-create-btn">Kapsül oluştur</button>
+          </form>
+          <span class="field-help">Kaynaklarınızı konu veya çalışma alanına göre gruplayın.</span>
+        </div>
 
-    <!-- Search Bar -->
-    <div class="search-container">
-      <textarea id="prompt" rows="1" placeholder="Sorunuzu buraya yazın..."></textarea>
-      <button class="send-btn" id="send-btn" onclick="sendQuery()">➔</button>
-    </div>
-  </main>
+        <!-- Kaynak Ekle -->
+        <div class="sidebar-section">
+          <span class="sidebar-label">Kaynak Ekle</span>
+          <input type="text" id="project-input" class="input-field" value="default" readonly aria-label="Aktif Kapsül">
+          <div class="upload-zone" id="drop-zone" onclick="handleUploadZoneClick()">
+            <div class="upload-icon">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </div>
+            <div class="upload-text" id="upload-text">Sürükle bırak veya tıkla</div>
+            <div class="upload-hint">PDF, DOCX, MD, TXT · Aktif Kapsüle eklenir</div>
+          </div>
+          <div class="selected-files-list" id="selected-files-list"></div>
+          <input type="file" id="file-input" multiple accept=".pdf,.docx,.md,.markdown,.txt,.text" style="display:none">
+          <div class="progress-bar" id="upload-progress-bar">
+            <div class="progress-fill" id="upload-progress-fill"></div>
+          </div>
+        </div>
 
-  <div class="toast-container" id="toasts"></div>
+        <!-- URL Kaynağı -->
+        <div class="sidebar-section">
+          <span class="sidebar-label">Web Kaynağı Ekle</span>
+          <div class="url-row">
+            <input type="url" id="url-input" class="input-field" placeholder="https://...">
+            <button class="btn btn-outline" id="url-ingest-btn" style="flex-shrink:0" onclick="ingestURL()">Ekle</button>
+          </div>
+        </div>
 
-  <!-- File View Modal -->
-  <div class="drawer-overlay" id="file-modal-overlay" onclick="closeFileModal()"></div>
-  <div class="modal" id="file-modal">
-    <div class="drawer-header">
-      <div class="drawer-title" id="file-modal-title">Dosya İçeriği</div>
-      <button class="close-btn" onclick="closeFileModal()">✕</button>
-    </div>
-    <div id="file-modal-content" style="white-space: pre-wrap; font-size: 13px; color: var(--muted); margin-top: 16px; line-height: 1.6; user-select: text;"></div>
+        <!-- Kapsüller -->
+        <div class="sidebar-section" style="flex:1;">
+          <span class="sidebar-label">Kapsüllerim</span>
+          <div class="project-list" id="doc-list">
+            <div style="font-size:12px;color:var(--text-muted);">Henüz proje bulunmuyor.</div>
+          </div>
+        </div>
+
+        <!-- Koleksiyonu Sıfırla -->
+        <div style="margin-top:auto; padding-top:12px;">
+          <button class="btn btn-danger btn-block" onclick="openResetModal()">Tüm Kaynakları Sıfırla</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ── Main Console (Chat & Search) ── -->
+    <main class="main-console" id="main-console">
+      <div class="console-wrapper" id="console-wrapper">
+
+        <!-- Warm Minimal Hero State -->
+        <div class="hero-container" id="hero">
+          <div class="hero-badge">✦ Belge & Bilgi Çalışma Alanı</div>
+          <h1 class="hero-title">Ne bilmek istiyorsunuz?</h1>
+          <p class="hero-sub">Yüklediğiniz belgelerdeki bilgileri anında arayın, sentezleyin ve akıllı cevaplar alın.</p>
+
+          <div class="hero-features">
+            <div class="feature-pill">📄 PDF, DOCX, TXT, MD</div>
+            <div class="feature-pill">🌐 Web Bağlantıları</div>
+            <div class="feature-pill">⚡ Hızlı RAG Arama</div>
+            <div class="feature-pill">🔒 Güvenli Veri</div>
+          </div>
+        </div>
+
+        <!-- Chat Messages -->
+        <div class="chat-stream" id="chat-stream"></div>
+
+      </div>
+
+      <!-- Sticky Input -->
+      <div class="input-container">
+        <textarea class="input-textarea" id="prompt" placeholder="Belgelerinize bir soru sorun... (Ctrl+Enter ile gönder)" rows="1"></textarea>
+        <div class="input-bar">
+          <div class="pill-group">
+            <button class="action-pill" onclick="setPrompt('Bu belgedeki ana fikirler nelerdir?')">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a7 7 0 0 1 7 7c0 2.38-1.19 4.47-3 5.74V17a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1v-2.26C6.19 13.47 5 11.38 5 9a7 7 0 0 1 7-7z"/><line x1="9" y1="21" x2="15" y2="21"/></svg>
+              Ana Fikirler
+            </button>
+            <button class="action-pill" onclick="setPrompt('Detaylı bir özet çıkarır mısın?')">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+              Özet Çıkar
+            </button>
+          </div>
+          <button class="send-btn" id="send-btn" onclick="handleSendOrStop()" aria-label="Gönder">
+            <svg id="send-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="keyboard-hints">
+        <span><span class="kbd">Enter</span> Gönder</span>
+        <span><span class="kbd">Shift+Enter</span> Yeni Satır</span>
+        <span><span class="kbd">Ctrl+K</span> Yeni Sohbet</span>
+        <span><span class="kbd">Ctrl+B</span> Menü</span>
+      </div>
+    </main>
+
   </div>
 
+  <!-- ═══════════ AUTH MODAL OVERLAY & MODALS ═══════════ -->
+  <div class="modal-overlay" id="modal-overlay" onclick="closeAllModals()"></div>
+
+  <!-- Auth Modal -->
+  <div class="auth-modal" id="auth-modal" onclick="event.stopPropagation()">
+    <div class="auth-modal-header">
+      <span class="auth-modal-title" id="auth-modal-title">Giriş Yap</span>
+      <button class="icon-btn" onclick="closeAuthModal()">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="auth-modal-body">
+      <div class="auth-segmented">
+        <button class="auth-tab active" id="tab-login-btn" onclick="switchAuthTab('login')">Giriş Yap</button>
+        <button class="auth-tab" id="tab-reg-btn" onclick="switchAuthTab('register')">Kayıt Ol</button>
+      </div>
+
+      <div class="auth-error-banner" id="auth-error-banner"></div>
+
+      <form id="auth-form" onsubmit="handleAuthSubmit(event)">
+        <div class="form-group hidden" id="full-name-group">
+          <label class="form-label">Ad Soyad</label>
+          <input type="text" id="auth-name" class="input-field" placeholder="John Doe">
+        </div>
+        <div class="form-group hidden" id="invite-token-group">
+          <label class="form-label">Davet Kodu</label>
+          <input type="text" id="auth-invite-token" class="input-field" autocomplete="off">
+          <span class="field-help">Özel beta hesabı oluşturmak için davet bağlantınızı kullanın.</span>
+        </div>
+        <div class="form-group">
+          <label class="form-label">E-Posta</label>
+          <input type="email" id="auth-email" class="input-field" placeholder="ornek@domain.com" required>
+        </div>
+        <div class="form-group" style="margin-top:8px;">
+          <label class="form-label">Şifre</label>
+          <input type="password" id="auth-password" class="input-field" placeholder="••••••••" required minlength="1" maxlength="72" autocomplete="current-password">
+          <span class="field-help" id="auth-password-help">Şifrenizi girin.</span>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" id="auth-submit-btn" style="margin-top:16px;">Giriş Yap</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Reset Confirm Modal -->
+  <div class="confirm-modal" id="reset-confirm-modal" onclick="event.stopPropagation()">
+    <div class="auth-modal-header">
+      <span class="auth-modal-title">Koleksiyonu Sıfırla</span>
+      <button class="icon-btn" onclick="closeResetModal()">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="auth-modal-body">
+      <p style="font-size:13.5px; color:var(--text-secondary); line-height:1.6;">
+        Tüm belgeler ve vektör veritabanı koleksiyonu <strong>kalıcı olarak silinecek</strong>. Bu işlem geri alınamaz.
+      </p>
+      <div class="form-group">
+        <label class="form-label">Onaylamak için "SİL" yazın</label>
+        <input type="text" id="reset-confirm-input" class="input-field" placeholder="SİL">
+      </div>
+      <div style="display:flex; gap:10px; margin-top:10px;">
+        <button class="btn btn-outline" style="flex:1" onclick="closeResetModal()">İptal</button>
+        <button class="btn btn-danger" style="flex:1" onclick="confirmResetCollection()">Evet, Sıfırla</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- File Preview Modal -->
+  <div class="file-modal" id="file-modal" onclick="event.stopPropagation()">
+    <div class="auth-modal-header">
+      <span class="auth-modal-title" id="file-modal-title">Dosya İçeriği</span>
+      <button class="icon-btn" onclick="closeFileModal()">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="file-modal-body" id="file-modal-content">Yükleniyor...</div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toasts"></div>
+
+<!-- ═══════════════════════════════════════════════════════════════════════════
+     JAVASCRIPT LOGIC
+     ═══════════════════════════════════════════════════════════════════════════ -->
 <script>
-const API = 'http://localhost:8000';
+const API = window.location.origin;
+let activeProject = 'default';
 let isLoading = false;
-let activeProject = "default";
+let currentAuthMode = 'login';
+let accessToken = null;
+let currentUser = null;
+let abortController = null;
+const MAX_HISTORY_TURNS = 50;
+let capsulesByKey = new Map();
+let selectedSourceIds = new Set();
 
-// ── Chat History (localStorage) ───────────────────────────────────────────────
-// Structure: { [project_id]: [ {role, content, sources?, chunks?}, ... ] }
+function getCurrentUser() {
+  return currentUser;
+}
 
-function _storageKey(proj) { return `docrag_chat_${proj}`; }
+async function readResponseJson(response) {
+  try {
+    return await response.json();
+  } catch {
+    return {};
+  }
+}
+
+function apiErrorMessage(payload, fallback = 'İşlem tamamlanamadı.') {
+  const detail = payload?.detail ?? payload?.error ?? payload;
+  if (typeof detail === 'string' && detail.trim()) {
+    const translated = {
+      'A user with this email address already exists.': 'Bu e-posta adresiyle kayıtlı bir hesap zaten var.',
+      'Incorrect email or password': 'E-posta veya şifre hatalı.',
+    };
+    return translated[detail] || detail;
+  }
+
+  if (Array.isArray(detail)) {
+    const labels = { email: 'E-posta', password: 'Şifre', full_name: 'Ad soyad' };
+    const messages = detail.map(item => {
+      if (typeof item === 'string') return item;
+      if (!item || typeof item !== 'object') return '';
+      const field = Array.isArray(item.loc) ? item.loc[item.loc.length - 1] : '';
+      const label = labels[field] || field || 'Alan';
+      if (field === 'email' && String(item.type).includes('value_error')) {
+        return 'Geçerli bir e-posta adresi girin.';
+      }
+      if (item.type === 'string_too_short' && item.ctx?.min_length) {
+        return `${label} en az ${item.ctx.min_length} karakter olmalıdır.`;
+      }
+      if (item.type === 'string_too_long' && item.ctx?.max_length) {
+        return `${label} en fazla ${item.ctx.max_length} karakter olabilir.`;
+      }
+      return item.msg ? `${label}: ${item.msg}` : '';
+    }).filter(Boolean);
+    if (messages.length) return messages.join(' ');
+  }
+
+  if (detail && typeof detail === 'object') {
+    return detail.message || detail.msg || fallback;
+  }
+  return fallback;
+}
+
+// Configure Marked.js options
+if (window.marked) {
+  marked.setOptions({
+    gfm: true,
+    breaks: true,
+  });
+}
+
+// ── Auth Helpers ──────────────────────────────────────────────────────────────
+
+function getAuthToken() {
+  return accessToken;
+}
+
+function getCookie(name) {
+  const prefix = `${name}=`;
+  return document.cookie.split(';').map(value => value.trim()).find(value => value.startsWith(prefix))?.slice(prefix.length) || '';
+}
+
+function authHeader() {
+  const token = getAuthToken();
+  return token ? { 'Authorization': `Bearer ${token}` } : {};
+}
+
+function resetWorkspaceState() {
+  if (abortController) abortController.abort();
+  abortController = null;
+  isLoading = false;
+  activeProject = 'default';
+
+  document.getElementById('active-project-label').textContent = 'default';
+  document.getElementById('project-input').value = 'default';
+  document.getElementById('doc-list').innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Projelerinizi görmek için lütfen giriş yapın.</div>';
+  document.getElementById('chat-stream').innerHTML = '';
+  document.getElementById('hero').style.display = 'block';
+  document.getElementById('prompt').value = '';
+  document.getElementById('file-input').value = '';
+  document.getElementById('selected-files-list').innerHTML = '';
+
+  const sendBtn = document.getElementById('send-btn');
+  if (sendBtn) updateSendBtnUI(false);
+}
+
+function updateAuthUI() {
+  const token = getAuthToken();
+  const authBtnText = document.getElementById('auth-btn-text');
+  // The email is informational; clicking it must not reopen the login modal.
+  authBtnText.onclick = null;
+
+  if (token && currentUser) {
+    try {
+      const user = currentUser;
+      authBtnText.innerHTML = `${escHtml(user.email)} <span style="opacity:0.6;margin-left:4px;" onclick="logoutUser(event)">[Çıkış]</span>`;
+      authBtnText.onclick = event => event.stopPropagation();
+    } catch {
+      authBtnText.innerText = 'Hesabım';
+    }
+  } else {
+    authBtnText.innerText = 'Giriş Yap';
+  }
+}
+
+function handleAuthButtonClick(event) {
+  // When authenticated, the button is a profile indicator. Login is only
+  // available to anonymous visitors; the explicit [Çıkış] control handles logout.
+  if (getAuthToken() && getCurrentUser()) {
+    event.preventDefault();
+    return;
+  }
+  openAuthModal();
+}
+
+function logoutUser(e) {
+  if (e) e.stopPropagation();
+  const csrfToken = getCookie('doc_rag_csrf');
+  fetch(`${API}/auth/logout`, { method: 'POST', headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {} }).catch(() => {});
+  accessToken = null;
+  currentUser = null;
+  resetWorkspaceState();
+  toast('Çıkış yapıldı', 'info');
+  updateAuthUI();
+  fetchStatus();
+}
+
+function openAuthModal() {
+  document.getElementById('auth-modal').classList.add('open');
+  document.getElementById('modal-overlay').classList.add('open');
+  document.getElementById('auth-error-banner').classList.remove('visible');
+}
+
+function closeAuthModal() {
+  document.getElementById('auth-modal').classList.remove('open');
+  document.getElementById('modal-overlay').classList.remove('open');
+  document.getElementById('auth-error-banner').classList.remove('visible');
+}
+
+function closeFileModal() {
+  document.getElementById('file-modal').classList.remove('open');
+  document.getElementById('modal-overlay').classList.remove('open');
+}
+
+function openResetModal() {
+  if (!getAuthToken()) {
+    toast('Bu işlem için lütfen önce giriş yapın', 'warning');
+    openAuthModal();
+    return;
+  }
+  document.getElementById('reset-confirm-modal').classList.add('open');
+  document.getElementById('modal-overlay').classList.add('open');
+  document.getElementById('reset-confirm-input').value = '';
+}
+
+function closeResetModal() {
+  document.getElementById('reset-confirm-modal').classList.remove('open');
+  document.getElementById('modal-overlay').classList.remove('open');
+}
+
+function closeAllModals() {
+  closeAuthModal();
+  closeFileModal();
+  closeResetModal();
+}
+
+function switchAuthTab(mode) {
+  currentAuthMode = mode;
+  const nameGroup = document.getElementById('full-name-group');
+  const inviteGroup = document.getElementById('invite-token-group');
+  const title = document.getElementById('auth-modal-title');
+  const submitBtn = document.getElementById('auth-submit-btn');
+  const loginTab = document.getElementById('tab-login-btn');
+  const regTab = document.getElementById('tab-reg-btn');
+  const passwordInput = document.getElementById('auth-password');
+  const passwordHelp = document.getElementById('auth-password-help');
+  document.getElementById('auth-error-banner').classList.remove('visible');
+
+  if (mode === 'login') {
+    title.innerText = 'Giriş Yap';
+    submitBtn.innerText = 'Giriş Yap';
+    nameGroup.classList.add('hidden');
+    inviteGroup.classList.add('hidden');
+    loginTab.classList.add('active');
+    regTab.classList.remove('active');
+    passwordInput.minLength = 1;
+    passwordInput.autocomplete = 'current-password';
+    passwordHelp.textContent = 'Şifrenizi girin.';
+  } else {
+    title.innerText = 'Kayıt Ol';
+    submitBtn.innerText = 'Kayıt Ol';
+    nameGroup.classList.remove('hidden');
+    inviteGroup.classList.remove('hidden');
+    regTab.classList.add('active');
+    loginTab.classList.remove('active');
+    passwordInput.minLength = 8;
+    passwordInput.autocomplete = 'new-password';
+    passwordHelp.textContent = 'Şifre 8–72 karakter ve en fazla 72 UTF-8 bayt olmalıdır.';
+  }
+}
+
+function setAuthSubmitting(submitting) {
+  const submitBtn = document.getElementById('auth-submit-btn');
+  submitBtn.disabled = submitting;
+  document.getElementById('tab-login-btn').disabled = submitting;
+  document.getElementById('tab-reg-btn').disabled = submitting;
+  submitBtn.textContent = submitting
+    ? (currentAuthMode === 'register' ? 'Hesap oluşturuluyor…' : 'Giriş yapılıyor…')
+    : (currentAuthMode === 'register' ? 'Kayıt Ol' : 'Giriş Yap');
+}
+
+async function handleAuthSubmit(e) {
+  e.preventDefault();
+  const errorBanner = document.getElementById('auth-error-banner');
+  errorBanner.classList.remove('visible');
+
+  const email = document.getElementById('auth-email').value.trim();
+  const password = document.getElementById('auth-password').value;
+  const fullName = document.getElementById('auth-name').value.trim();
+  const inviteToken = document.getElementById('auth-invite-token').value.trim();
+  if (currentAuthMode === 'register' && new TextEncoder().encode(password).length > 72) {
+    errorBanner.innerText = 'Şifre en fazla 72 UTF-8 bayt olabilir.';
+    errorBanner.classList.add('visible');
+    return;
+  }
+  if (currentAuthMode === 'register' && !inviteToken) {
+    errorBanner.innerText = 'Kayıt için geçerli bir davet bağlantısı gereklidir.';
+    errorBanner.classList.add('visible');
+    return;
+  }
+  setAuthSubmitting(true);
+
+  try {
+    if (currentAuthMode === 'register') {
+      const r = await fetch(`${API}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, full_name: fullName || null, invite_token: inviteToken })
+      });
+      const d = await readResponseJson(r);
+      if (!r.ok) {
+        errorBanner.innerText = apiErrorMessage(d, 'Kayıt başarısız.');
+        errorBanner.classList.add('visible');
+        return;
+      }
+      toast('Kayıt başarılı! Giriş yapılıyor...', 'success');
+    }
+
+    const r = await fetch(`${API}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password })
+    });
+    const d = await readResponseJson(r);
+    if (!r.ok) {
+      errorBanner.innerText = apiErrorMessage(d, 'E-posta veya şifre hatalı.');
+      errorBanner.classList.add('visible');
+      return;
+    }
+
+    accessToken = d.access_token;
+    currentUser = d.user;
+    resetWorkspaceState();
+    renderHistory(activeProject);
+    toast('Giriş başarılı', 'success');
+    closeAuthModal();
+    updateAuthUI();
+    fetchStatus();
+  } catch (err) {
+    errorBanner.innerText = 'Sunucuya bağlanılamadı.';
+    errorBanner.classList.add('visible');
+  } finally {
+    setAuthSubmitting(false);
+  }
+}
+
+// ── Sidebar Toggle ────────────────────────────────────────────────────────────
+
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('collapsed');
+}
+
+function selectProject(proj) {
+  activeProject = proj;
+  const capsule = capsulesByKey.get(proj);
+  const displayName = capsule?.name || proj;
+  document.getElementById('active-project-label').textContent = displayName;
+  document.getElementById('project-input').value = displayName;
+  if (capsule) {
+    selectedSourceIds = new Set(
+      capsule.sources
+        .filter(source => source.status === 'ready' || source.status === 'partial')
+        .map(source => source.id)
+    );
+  }
+  updateActiveSourceCount();
+
+  document.querySelectorAll('.project-card').forEach(el => {
+    if (el.dataset.proj === proj) el.classList.add('active');
+    else el.classList.remove('active');
+  });
+
+  renderHistory(proj);
+}
+
+function updateActiveSourceCount() {
+  const label = document.getElementById('active-source-count');
+  if (label) label.textContent = `${selectedSourceIds.size} kaynak aktif`;
+}
+
+function toggleSource(sourceId, selected) {
+  if (selected) selectedSourceIds.add(sourceId);
+  else selectedSourceIds.delete(sourceId);
+  updateActiveSourceCount();
+}
+
+// ── Chat History (Limited to MAX_HISTORY_TURNS) ───────────────────────────────
+
+function getStorageKey(proj) {
+  const user = getCurrentUser();
+  if (!user?.id) return null;
+  return `doc_rag_chat_history_v2_${user.id}_${proj || 'default'}`;
+}
 
 function loadHistory(proj) {
   try {
-    return JSON.parse(localStorage.getItem(_storageKey(proj)) || '[]');
+    const key = getStorageKey(proj);
+    if (!key) return [];
+    const data = localStorage.getItem(key);
+    return data ? JSON.parse(data) : [];
   } catch { return []; }
 }
 
 function saveHistory(proj, history) {
   try {
-    // Keep last 40 turns per project to avoid localStorage bloat
-    const trimmed = history.slice(-40);
-    localStorage.setItem(_storageKey(proj), JSON.stringify(trimmed));
-  } catch(e) { console.warn('localStorage save failed:', e); }
+    const key = getStorageKey(proj);
+    if (!key) return;
+    const trimmed = history.slice(-MAX_HISTORY_TURNS);
+    localStorage.setItem(key, JSON.stringify(trimmed));
+  } catch {}
 }
 
 function pushToHistory(proj, turn) {
-  const h = loadHistory(proj);
-  h.push(turn);
-  saveHistory(proj, h);
+  const history = loadHistory(proj);
+  history.push(turn);
+  saveHistory(proj, history);
 }
 
 function renderHistory(proj) {
-  const chat = document.getElementById('chat-area');
-  const wrapper = document.getElementById('main-wrapper');
+  const stream = document.getElementById('chat-stream');
+  stream.innerHTML = '';
   const history = loadHistory(proj);
+  const hero = document.getElementById('hero');
 
-  if (history.length === 0) {
-    chat.innerHTML = '';
-    wrapper.classList.remove('chatted');
-    wrapper.classList.add('centered');
+  if (!history || history.length === 0) {
+    hero.style.display = 'block';
     return;
   }
 
-  chat.innerHTML = '';
-  wrapper.classList.remove('centered');
-  wrapper.classList.add('chatted');
+  hero.style.display = 'none';
 
-  for (const turn of history) {
+  for (let idx = 0; idx < history.length; idx++) {
+    const turn = history[idx];
     if (turn.role === 'user') {
-      appendMsgStatic('user', turn.content);
+      appendMsgStatic('user', turn.content, null, null, idx, turn.timestamp);
     } else if (turn.role === 'assistant') {
-      appendMsgStatic('ai', turn.content, turn.sources, turn.chunks);
+      appendMsgStatic('ai', turn.content, turn.sources, turn.chunks, idx, turn.timestamp);
     }
   }
-  wrapper.scrollTop = wrapper.scrollHeight;
+  const consoleEl = document.getElementById('main-console');
+  consoleEl.scrollTop = consoleEl.scrollHeight;
 }
 
 function newChat() {
   saveHistory(activeProject, []);
-  const chat = document.getElementById('chat-area');
-  chat.innerHTML = '';
-  const wrapper = document.getElementById('main-wrapper');
-  wrapper.classList.remove('chatted');
-  wrapper.classList.add('centered');
-  toast('Sohbet temizlendi', '');
+  document.getElementById('chat-stream').innerHTML = '';
+  document.getElementById('hero').style.display = 'block';
+  toast('Sohbet temizlendi', 'info');
 }
 
-// ── UI Toggles ────────────────────────────────────────────────────────────────
-function toggleDrawer() {
-  const drawer = document.getElementById('drawer');
-  const overlay = document.getElementById('drawer-overlay');
-  drawer.classList.toggle('open');
-  overlay.classList.toggle('open');
+function deleteMessageTurn(idx) {
+  const history = loadHistory(activeProject);
+  if (idx >= 0 && idx < history.length) {
+    history.splice(idx, 1);
+    saveHistory(activeProject, history);
+    renderHistory(activeProject);
+    toast('Mesaj silindi', 'info');
+  }
 }
 
-function selectProject(proj) {
-  activeProject = proj;
-  document.getElementById('active-project-label').textContent = proj;
-  document.getElementById('project-input').value = proj;
-  
-  document.querySelectorAll('.doc-item').forEach(el => {
-    if (el.dataset.proj === proj) el.classList.add('active');
-    else el.classList.remove('active');
+function copyMessageText(text) {
+  navigator.clipboard.writeText(text).then(() => {
+    toast('Kopyalandı!', 'success');
+  }).catch(() => {
+    toast('Kopyalama başarısız', 'error');
   });
-  
-  // Restore saved chat for this project
-  renderHistory(proj);
-  if(document.getElementById('drawer').classList.contains('open')) toggleDrawer();
 }
+
+// ── Textarea Auto-Resize & Shortcuts ──────────────────────────────────────────
 
 const promptEl = document.getElementById('prompt');
 promptEl.addEventListener('input', () => {
   promptEl.style.height = 'auto';
-  promptEl.style.height = Math.min(promptEl.scrollHeight, 200) + 'px';
-});
-promptEl.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendQuery(); }
+  promptEl.style.height = Math.min(promptEl.scrollHeight, 180) + 'px';
 });
 
-// ── API / Status ──────────────────────────────────────────────────────────────
-async function fetchStatus() {
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    closeAllModals();
+  } else if (e.ctrlKey && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    newChat();
+  } else if (e.ctrlKey && e.key.toLowerCase() === 'b') {
+    e.preventDefault();
+    toggleSidebar();
+  }
+});
+
+promptEl.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendQuery();
+  }
+});
+
+// ── Status & Projects Fetching ────────────────────────────────────────────────
+
+async function fetchStatusLegacy() {
+  const token = getAuthToken();
+  const list = document.getElementById('doc-list');
+
+  if (!token) {
+    list.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Projelerinizi görmek için lütfen giriş yapın.</div>';
+    return;
+  }
+
   try {
-    const r = await fetch(`${API}/health`);
-    if (r.ok) {
-      document.getElementById('badge-qdrant').textContent = 'Aktif';
-      document.getElementById('dot-qdrant').className = 'dot green';
-    }
-  } catch {}
-  
-  try {
-    const r = await fetch(`${API}/collection`);
+    const r = await fetch(`${API}/documents`, { headers: authHeader() });
     if (r.ok) {
       const d = await r.json();
-      document.getElementById('badge-docs').textContent = (d.points_count ?? 0) + ' Chunk';
-      document.getElementById('dot-docs').className = 'dot ' + (d.points_count > 0 ? 'green' : 'yellow');
-    }
-  } catch {}
-  
-  try {
-    const r = await fetch(`${API}/documents`);
-    if (r.ok) {
-      const d = await r.json();
-      const list = document.getElementById('doc-list');
       if (d.projects && d.projects.length > 0) {
         list.innerHTML = d.projects.map(p => `
-          <div class="doc-item ${p.project_id === activeProject ? 'active' : ''}" data-proj="${p.project_id}">
-            <div onclick="selectProject('${p.project_id}')">
-              <div class="doc-name">${p.project_id}</div>
-              <div class="doc-meta">${p.files.length} Dosya · ${p.total_chunks} Chunk</div>
+          <div class="project-card ${p.project_id === activeProject ? 'active' : ''}" data-proj="${escHtml(p.project_id)}">
+            <div class="project-header-row" onclick="selectProject(decodeURIComponent(atob('${btoa(encodeURIComponent(p.project_id))}')))">
+              <div>
+                <div class="project-name">${escHtml(p.project_name || p.project_id)}</div>
+                <div class="project-meta">${p.files.length} Dosya · ${p.total_chunks} Chunk</div>
+              </div>
             </div>
-            <div class="file-list" style="margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; display: ${p.project_id === activeProject ? 'block' : 'none'}">
-               ${p.files.map(f => `
-                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                   <span style="font-size:11px; color:var(--muted); max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${f.file_name}">${f.file_name}</span>
-                   <div style="display:flex; gap:6px;">
-                     <button onclick="viewFile('${p.project_id}', '${btoa(encodeURIComponent(f.file_id))}')" style="background:none;border:none;cursor:pointer;font-size:14px;" title="İçeriği Gör">👁️</button>
-                     <button onclick="deleteFile('${p.project_id}', '${btoa(encodeURIComponent(f.file_id))}')" style="background:none;border:none;cursor:pointer;font-size:14px;" title="Sil">🗑️</button>
-                   </div>
-                 </div>
-               `).join('')}
+            <div class="project-files" style="display:${p.project_id === activeProject ? 'flex' : 'none'}">
+              ${p.files.map(f => `
+                <div class="file-item">
+                  <span class="file-item-name" title="${escHtml(f.file_name)}">${escHtml(f.file_name)}</span>
+                  <div class="file-item-actions">
+                    <button class="file-btn" onclick="viewFile(decodeURIComponent(atob('${btoa(encodeURIComponent(p.project_id))}')), '${btoa(encodeURIComponent(f.file_id))}')" title="İçeriği Gör">
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                    <button class="file-btn" onclick="deleteFile(decodeURIComponent(atob('${btoa(encodeURIComponent(p.project_id))}')), '${btoa(encodeURIComponent(f.file_id))}')" title="Sil">
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    </button>
+                  </div>
+                </div>
+              `).join('')}
             </div>
           </div>
         `).join('');
-        
+
         if (!d.projects.find(x => x.project_id === activeProject) && d.projects.length > 0) {
-           selectProject(d.projects[0].project_id);
+          selectProject(d.projects[0].project_id);
         }
       } else {
-        list.innerHTML = '<div style="font-size:13px;color:var(--muted);">Henüz proje yok.</div>';
+        list.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Henüz proje bulunmuyor.</div>';
       }
     }
   } catch {}
 }
-fetchStatus();
-renderHistory(activeProject);
-setInterval(fetchStatus, 15000);
 
-// ── File Upload ───────────────────────────────────────────────────────────────
+async function createProjectLegacy(e) {
+  e.preventDefault();
+  if (!getAuthToken()) {
+    toast('Proje oluşturmak için giriş yapın', 'warning');
+    openAuthModal();
+    return;
+  }
+  const idInput = document.getElementById('new-project-id');
+  const nameInput = document.getElementById('new-project-name');
+  const pId = idInput.value.trim();
+  const pName = nameInput.value.trim();
+  if (!pId) return;
+
+  try {
+    const r = await fetch(`${API}/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeader() },
+      body: JSON.stringify({ project_id: pId, project_name: pName })
+    });
+    if (r.ok) {
+      toast(`Proje oluşturuldu: ${pName || pId}`, 'success');
+      idInput.value = ''; nameInput.value = '';
+      selectProject(pId);
+      fetchStatus();
+    } else {
+      const err = await r.json();
+      toast(err.detail || 'Proje oluşturulamadı', 'error');
+    }
+  } catch { toast('Sunucuya ulaşılamadı', 'error'); }
+}
+
+async function fetchStatus() {
+  const token = getAuthToken();
+  const list = document.getElementById('doc-list');
+  if (!token) {
+    capsulesByKey = new Map();
+    selectedSourceIds.clear();
+    updateActiveSourceCount();
+    list.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Kapsüllerinizi görmek için lütfen giriş yapın.</div>';
+    return;
+  }
+
+  try {
+    const response = await fetch(`${API}/capsules`, { headers: authHeader() });
+    const data = await readResponseJson(response);
+    if (!response.ok || !data) {
+      list.innerHTML = '<div style="font-size:12px;color:var(--danger);">Kapsüller yüklenemedi.</div>';
+      return;
+    }
+
+    const capsules = Array.isArray(data) ? data : (data.capsules || []);
+    capsulesByKey = new Map(capsules.map(capsule => [capsule.capsule_id, capsule]));
+    if (!capsules.length) {
+      selectedSourceIds.clear();
+      updateActiveSourceCount();
+      list.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Henüz Kapsül bulunmuyor. İlk Kapsülünüzü oluşturun.</div>';
+      return;
+    }
+
+    if (!capsulesByKey.has(activeProject)) {
+      activeProject = capsules[0].capsule_id;
+      selectedSourceIds = new Set();
+    }
+    const activeCapsule = capsulesByKey.get(activeProject);
+    if (!selectedSourceIds.size && activeCapsule) {
+      selectedSourceIds = new Set(
+        activeCapsule.sources
+          .filter(source => source.status === 'ready' || source.status === 'partial')
+          .map(source => source.id)
+      );
+    }
+    updateActiveSourceCount();
+
+    list.innerHTML = capsules.map(capsule => {
+      const isActive = capsule.capsule_id === activeProject;
+      const capsuleToken = btoa(encodeURIComponent(capsule.capsule_id));
+      const sources = (capsule.sources || []).map(source => {
+        const selectable = source.status === 'ready' || source.status === 'partial';
+        return `
+          <div class="file-item">
+            <label class="source-row" title="${escHtml(source.status)}">
+              <input class="source-select" type="checkbox" ${selectable ? '' : 'disabled'}
+                ${selectedSourceIds.has(source.id) ? 'checked' : ''}
+                onchange="toggleSource('${source.id}', this.checked)">
+              <span class="file-item-name" title="${escHtml(source.display_name)}">${escHtml(source.display_name)}</span>
+              <span class="source-status">${escHtml(source.status)}</span>
+            </label>
+            <div class="file-item-actions">
+              <button class="file-btn" onclick="viewSource(decodeURIComponent(atob('${capsuleToken}')), '${source.id}')" title="İçeriği Gör">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+              <button class="file-btn" onclick="deleteSource(decodeURIComponent(atob('${capsuleToken}')), '${source.id}')" title="Sil">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              </button>
+            </div>
+          </div>`;
+      }).join('');
+      return `
+        <div class="project-card ${isActive ? 'active' : ''}" data-proj="${escHtml(capsule.capsule_id)}">
+          <div class="project-header-row" onclick="selectProject(decodeURIComponent(atob('${capsuleToken}')))">
+            <div>
+              <div class="project-name">${escHtml(capsule.name)}</div>
+              <div class="project-meta">${capsule.ready_source_count}/${capsule.source_count} kaynak hazır</div>
+            </div>
+          </div>
+          <div class="project-files" style="display:${isActive ? 'flex' : 'none'}">${sources || '<span class="project-meta">Henüz kaynak eklenmedi.</span>'}</div>
+        </div>`;
+    }).join('');
+
+    const activeCapsuleForHeader = capsulesByKey.get(activeProject);
+    const activeName = activeCapsuleForHeader?.name || activeProject;
+    document.getElementById('active-project-label').textContent = activeName;
+    document.getElementById('project-input').value = activeName;
+  } catch {
+    list.innerHTML = '<div style="font-size:12px;color:var(--danger);">Sunucuya ulaşılamadı.</div>';
+  }
+}
+
+async function createProject(event) {
+  event.preventDefault();
+  if (!getAuthToken()) {
+    toast('Kapsül oluşturmak için giriş yapın', 'warning');
+    openAuthModal();
+    return;
+  }
+  const nameInput = document.getElementById('new-project-name');
+  const name = nameInput.value.trim();
+  if (!name) {
+    toast('Kapsül adı girin', 'warning');
+    return;
+  }
+  try {
+    const response = await fetch(`${API}/capsules`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeader() },
+      body: JSON.stringify({ name })
+    });
+    const data = await readResponseJson(response);
+    if (!response.ok || !data) {
+      toast(apiErrorMessage(data, 'Kapsül oluşturulamadı'), 'error');
+      return;
+    }
+    nameInput.value = '';
+    activeProject = data.capsule_id;
+    selectedSourceIds = new Set();
+    await fetchStatus();
+    toast(`Kapsül oluşturuldu: ${data.name}`, 'success');
+  } catch {
+    toast('Sunucuya ulaşılamadı', 'error');
+  }
+}
+
+async function initializeAuth() {
+  const inviteToken = new URLSearchParams(window.location.search).get('invite');
+  if (inviteToken) {
+    document.getElementById('auth-invite-token').value = inviteToken;
+    switchAuthTab('register');
+    openAuthModal();
+    window.history.replaceState({}, document.title, window.location.pathname);
+  }
+  const csrfToken = getCookie('doc_rag_csrf');
+  if (csrfToken) {
+    try {
+      const response = await fetch(`${API}/auth/refresh`, { method: 'POST', headers: { 'X-CSRF-Token': csrfToken } });
+      const data = await readResponseJson(response);
+      if (response.ok) {
+        accessToken = data.access_token;
+        currentUser = data.user;
+      }
+    } catch { /* Anonymous startup is expected when no session exists. */ }
+  }
+  updateAuthUI();
+  fetchStatus();
+  renderHistory(activeProject);
+}
+
+initializeAuth();
+setInterval(fetchStatus, 20000);
+
+// ── File & URL Upload ─────────────────────────────────────────────────────────
+
 const dropZone = document.getElementById('drop-zone');
 const fileInput = document.getElementById('file-input');
 
-dropZone.onclick = () => fileInput.click();
-fileInput.onchange = () => uploadFiles(fileInput.files);
-dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.style.borderColor = '#fff'; });
-dropZone.addEventListener('dragleave', () => dropZone.style.borderColor = 'var(--border)');
-dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.style.borderColor = 'var(--border)'; uploadFiles(e.dataTransfer.files); });
+function handleUploadZoneClick() {
+  if (!getAuthToken()) {
+    toast('Belge yüklemek için lütfen önce giriş yapın', 'warning');
+    openAuthModal();
+    return;
+  }
+  fileInput.click();
+}
 
-async function uploadFiles(files) {
+fileInput.onchange = () => {
+  displaySelectedFiles(fileInput.files);
+  uploadFiles(fileInput.files);
+};
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.style.borderColor = 'var(--accent)'; });
+dropZone.addEventListener('dragleave', () => { dropZone.style.borderColor = ''; });
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.style.borderColor = '';
+  if (!getAuthToken()) {
+    toast('Belge yüklemek için lütfen önce giriş yapın', 'warning');
+    openAuthModal();
+    return;
+  }
+  displaySelectedFiles(e.dataTransfer.files);
+  uploadFiles(e.dataTransfer.files);
+});
+
+function displaySelectedFiles(files) {
+  const container = document.getElementById('selected-files-list');
+  container.innerHTML = '';
+  if (!files || !files.length) return;
+
+  for (let f of files) {
+    const chip = document.createElement('div');
+    chip.className = 'selected-file-chip';
+    chip.innerHTML = `<span>${escHtml(f.name)}</span> <span style="opacity:0.6">${(f.size/1024).toFixed(1)} KB</span>`;
+    container.appendChild(chip);
+  }
+}
+
+async function uploadFilesLegacy(files) {
   if (!files.length) return;
+  if (!getAuthToken()) {
+    toast('Belge yüklemek için lütfen önce giriş yapın', 'warning');
+    openAuthModal();
+    return;
+  }
+
   const bar = document.getElementById('upload-progress-bar');
   const fill = document.getElementById('upload-progress-fill');
   bar.style.display = 'block'; fill.style.width = '20%';
 
-  const projInput = document.getElementById('project-input').value.trim() || 'default';
+  const projInput = activeProject;
   const fd = new FormData();
   for (const f of files) fd.append('files', f);
   fd.append('project_id', projInput);
 
   try {
     fill.style.width = '50%';
-    const r = await fetch(`${API}/ingest/files`, { method: 'POST', body: fd });
+    const r = await fetch(`${API}/ingest/files`, {
+      method: 'POST',
+      headers: authHeader(),
+      body: fd
+    });
     const d = await r.json();
-    if (!r.ok) { toast('Yükleme başarısız', 'error'); bar.style.display='none'; return; }
+    if (!r.ok) {
+      if (r.status === 401) { openAuthModal(); toast('Lütfen önce giriş yapın', 'warning'); }
+      else { toast('Yükleme başarısız', 'error'); }
+      bar.style.display = 'none'; return;
+    }
 
     fill.style.width = '70%';
-    toast(`İşleniyor: ${projInput}`, '');
+    toast(`İşleniyor: ${projInput}`, 'info');
     pollJob(d.job_id, bar, fill, projInput);
   } catch { toast('Sunucuya ulaşılamadı', 'error'); bar.style.display = 'none'; }
 }
 
-async function ingestURL() {
-  const url = document.getElementById('url-input').value.trim();
-  const projInput = document.getElementById('project-input').value.trim() || 'default';
+async function ingestURLLegacy() {
+  if (!getAuthToken()) {
+    toast('URL eklemek için lütfen önce giriş yapın', 'warning');
+    openAuthModal();
+    return;
+  }
+
+  const urlInput = document.getElementById('url-input');
+  const btn = document.getElementById('url-ingest-btn');
+  const url = urlInput.value.trim();
+  const projInput = activeProject;
   if (!url) return;
-  
+
+  btn.disabled = true;
+  btn.innerText = '...';
+
   try {
     const r = await fetch(`${API}/ingest/urls`, {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeader() },
       body: JSON.stringify({ urls: [url], project_id: projInput })
     });
     const d = await r.json();
-    if (!r.ok) { toast('Hata', 'error'); return; }
-    toast(`URL işleniyor`, '');
-    document.getElementById('url-input').value = '';
+    if (!r.ok) {
+      if (r.status === 401) { openAuthModal(); toast('Lütfen önce giriş yapın', 'warning'); }
+      else { toast('Hata oluştu', 'error'); }
+      btn.disabled = false; btn.innerText = 'Ekle';
+      return;
+    }
+    toast('URL işleniyor', 'info');
+    urlInput.value = '';
     pollJob(d.job_id, null, null, projInput);
   } catch { toast('Sunucuya ulaşılamadı', 'error'); }
+  finally { btn.disabled = false; btn.innerText = 'Ekle'; }
 }
 
-function pollJob(jobId, bar, fill, projName) {
+function pollJobLegacy(jobId, bar, fill, projName) {
   const interval = setInterval(async () => {
     try {
-      const r = await fetch(`${API}/ingest/status/${jobId}`);
+      const r = await fetch(`${API}/ingest/status/${jobId}`, { headers: authHeader() });
       const d = await r.json();
       if (d.status === 'running') {
         if (fill) fill.style.width = '85%';
       } else if (d.status === 'complete') {
         clearInterval(interval);
         if (bar) { fill.style.width = '100%'; setTimeout(() => { bar.style.display = 'none'; fill.style.width = '0%'; }, 1500); }
+        document.getElementById('selected-files-list').innerHTML = '';
         toast(`Başarılı: ${projName}`, 'success');
         fetchStatus();
         if (activeProject !== projName) selectProject(projName);
@@ -579,44 +2097,212 @@ function pollJob(jobId, bar, fill, projName) {
   }, 3000);
 }
 
+// ── Query Stream & Stop Logic ─────────────────────────────────────────────────
+
+async function uploadFiles(files) {
+  if (!files?.length) return;
+  if (!getAuthToken()) {
+    toast('Belge yüklemek için lütfen önce giriş yapın', 'warning');
+    openAuthModal();
+    return;
+  }
+  if (!activeProject || !capsulesByKey.has(activeProject)) {
+    toast('Önce bir Kapsül oluşturun veya seçin', 'warning');
+    return;
+  }
+
+  const bar = document.getElementById('upload-progress-bar');
+  const fill = document.getElementById('upload-progress-fill');
+  bar.style.display = 'block';
+  fill.style.width = '35%';
+  const formData = new FormData();
+  for (const file of files) formData.append('files', file);
+
+  try {
+    const response = await fetch(`${API}/capsules/${encodeURIComponent(activeProject)}/sources/files`, {
+      method: 'POST',
+      headers: authHeader(),
+      body: formData
+    });
+    const data = await readResponseJson(response);
+    if (!response.ok || !data) {
+      bar.style.display = 'none';
+      toast(apiErrorMessage(data, 'Kaynak yüklenemedi'), 'error');
+      return;
+    }
+    fill.style.width = '70%';
+    for (const source of data.sources || []) {
+      pollJob(source.job_id, bar, fill, activeProject);
+    }
+    toast(`${(data.sources || []).length} kaynak işleniyor`, 'info');
+    await fetchStatus();
+  } catch {
+    bar.style.display = 'none';
+    toast('Sunucuya ulaşılamadı', 'error');
+  }
+}
+
+async function ingestURL() {
+  if (!getAuthToken()) {
+    toast('URL eklemek için lütfen önce giriş yapın', 'warning');
+    openAuthModal();
+    return;
+  }
+  if (!activeProject || !capsulesByKey.has(activeProject)) {
+    toast('Önce bir Kapsül oluşturun veya seçin', 'warning');
+    return;
+  }
+  const urlInput = document.getElementById('url-input');
+  const button = document.getElementById('url-ingest-btn');
+  const url = urlInput.value.trim();
+  if (!url) return;
+  button.disabled = true;
+  button.innerText = '...';
+  try {
+    const response = await fetch(`${API}/capsules/${encodeURIComponent(activeProject)}/sources/urls`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeader() },
+      body: JSON.stringify({ urls: [url] })
+    });
+    const data = await readResponseJson(response);
+    if (!response.ok || !data) {
+      toast(apiErrorMessage(data, 'URL eklenemedi'), 'error');
+      return;
+    }
+    urlInput.value = '';
+    for (const source of data.sources || []) {
+      pollJob(source.job_id, null, null, activeProject);
+    }
+    toast('URL işleniyor', 'info');
+    await fetchStatus();
+  } catch {
+    toast('Sunucuya ulaşılamadı', 'error');
+  } finally {
+    button.disabled = false;
+    button.innerText = 'Ekle';
+  }
+}
+
+function pollJob(jobId, bar, fill, capsuleId) {
+  if (!jobId) return;
+  const interval = setInterval(async () => {
+    try {
+      const response = await fetch(`${API}/ingest/status/${encodeURIComponent(jobId)}`, { headers: authHeader() });
+      const data = await readResponseJson(response);
+      if (!response.ok || !data || data.status === 'not_found') {
+        clearInterval(interval);
+        if (bar) bar.style.display = 'none';
+        toast(apiErrorMessage(data, 'İş durumu alınamadı'), 'error');
+        return;
+      }
+      if (data.status === 'queued' || data.status === 'running') {
+        if (fill) fill.style.width = '85%';
+        return;
+      }
+      clearInterval(interval);
+      if (bar) {
+        fill.style.width = '100%';
+        setTimeout(() => { bar.style.display = 'none'; fill.style.width = '0%'; }, 1200);
+      }
+      await fetchStatus();
+      if (capsulesByKey.has(capsuleId)) selectProject(capsuleId);
+      document.getElementById('selected-files-list').innerHTML = '';
+      if (data.status === 'complete' || data.status === 'partial') {
+        toast(data.status === 'complete' ? 'Kaynak hazır' : 'Kaynak kısmen hazır', data.status === 'complete' ? 'success' : 'warning');
+      } else {
+        toast(data.error || 'Kaynak işlenemedi', 'error');
+      }
+    } catch {
+      clearInterval(interval);
+      if (bar) bar.style.display = 'none';
+    }
+  }, 2500);
+}
+
+function handleSendOrStop() {
+  if (isLoading) {
+    stopGeneration();
+  } else {
+    sendQuery();
+  }
+}
+
+function stopGeneration() {
+  if (abortController) {
+    abortController.abort();
+    abortController = null;
+    toast('Yanıt durduruldu', 'info');
+  }
+}
+
 async function sendQuery() {
   const q = promptEl.value.trim();
   if (!q || isLoading) return;
+  if (!getAuthToken() || !getCurrentUser()?.id) {
+    const stream = document.getElementById('chat-stream');
+    if (!stream.querySelector('[data-auth-required="true"]')) {
+      document.getElementById('hero').style.display = 'none';
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      appendMsg('ai', 'Soru sormak için lütfen önce giriş yapın veya yeni bir hesap oluşturun.', timeStr);
+      stream.lastElementChild.dataset.authRequired = 'true';
+    }
+    toast('Devam etmek için giriş yapın', 'warning');
+    openAuthModal();
+    return;
+  }
+  if (!activeProject || !capsulesByKey.has(activeProject)) {
+    appendMsg('ai', 'Sorgu göndermek için önce bir Kapsül oluşturun veya seçin.', new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    toast('Önce bir Kapsül seçin', 'warning');
+    return;
+  }
+  if (!selectedSourceIds.size) {
+    appendMsg('ai', 'Yanıtlamam için Kapsülünüzden en az bir hazır kaynak seçin.', new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    toast('En az bir kaynak seçin', 'warning');
+    return;
+  }
+
   isLoading = true;
-  document.getElementById('send-btn').disabled = true;
+  updateSendBtnUI(true);
 
-  // Change layout to chat mode
-  const wrapper = document.getElementById('main-wrapper');
-  wrapper.classList.remove('centered');
-  wrapper.classList.add('chatted');
+  document.getElementById('hero').style.display = 'none';
 
-  // Save user turn to localStorage immediately
-  pushToHistory(activeProject, { role: 'user', content: q });
-  appendMsg('user', q);
+  const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  pushToHistory(activeProject, { role: 'user', content: q, timestamp: timeStr });
+  appendMsg('user', q, timeStr);
   promptEl.value = ''; promptEl.style.height = 'auto';
 
-  // Build conversation_history from localStorage (all turns except the one we just appended)
   const fullHistory = loadHistory(activeProject);
-  // Last entry is the user message we just pushed — exclude it, send the rest
-  const historyToSend = fullHistory.slice(0, -1).map(t => ({ role: t.role, content: t.content }));
+  const historyToSend = fullHistory
+    .slice(0, -1)
+    .slice(-20)
+    .map(t => ({ role: t.role, content: t.content }));
 
-  const aiMsgId = appendStreamingMsg();
+  const aiMsgId = appendStreamingMsg(timeStr);
   let fullAnswer = '';
   let finalSources = [];
   let finalChunks = [];
 
+  abortController = new AbortController();
+
   try {
     const res = await fetch(`${API}/query/stream`, {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeader() },
+      signal: abortController.signal,
       body: JSON.stringify({
         question: q,
-        project_id: activeProject,
+        capsule_id: activeProject,
+        selected_source_ids: Array.from(selectedSourceIds),
         conversation_history: historyToSend,
       })
     });
-    
+
     if (!res.ok) {
-        throw new Error("Sunucuya ulaşılamadı");
+      if (res.status === 401) {
+        openAuthModal();
+        toast('Lütfen önce giriş yapın', 'warning');
+      }
+      throw new Error("Sunucu hatası veya yetkisiz erişim");
     }
 
     const reader = res.body.getReader();
@@ -628,8 +2314,8 @@ async function sendQuery() {
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       let lines = buffer.split('\n\n');
-      buffer = lines.pop(); // keep last incomplete chunk
-      
+      buffer = lines.pop();
+
       for (let line of lines) {
         if (line.startsWith('data: ')) {
           try {
@@ -649,90 +2335,153 @@ async function sendQuery() {
       }
     }
 
-    // Persist the completed AI answer to localStorage
+    // Final markdown render pass
+    finalizeStreamingMsgMarkdown(aiMsgId, fullAnswer);
+
     if (fullAnswer) {
       pushToHistory(activeProject, {
         role: 'assistant',
         content: fullAnswer,
         sources: finalSources,
         chunks: finalChunks,
+        timestamp: timeStr,
       });
     }
 
   } catch (e) {
-    appendStreamingToken(aiMsgId, '\n\n[Sunucuya bağlanılamadı.]');
+    if (e.name === 'AbortError') {
+      finalizeStreamingMsgMarkdown(aiMsgId, fullAnswer + ' [İşlem durduruldu.]');
+    } else {
+      appendStreamingToken(aiMsgId, '\n\n[Sunucuya bağlanılamadı.]');
+    }
+  } finally {
+    isLoading = false;
+    abortController = null;
+    updateSendBtnUI(false);
+    promptEl.focus();
   }
-
-  isLoading = false;
-  document.getElementById('send-btn').disabled = false;
-  promptEl.focus();
 }
 
-// ── DOM Helpers ───────────────────────────────────────────────────────────────
+function updateSendBtnUI(loading) {
+  const btn = document.getElementById('send-btn');
+  const icon = document.getElementById('send-icon');
+  if (loading) {
+    btn.classList.add('stop-btn');
+    btn.setAttribute('aria-label', 'Durdur');
+    icon.innerHTML = '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>';
+  } else {
+    btn.classList.remove('stop-btn');
+    btn.setAttribute('aria-label', 'Gönder');
+    icon.innerHTML = '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>';
+  }
+}
 
-// Render a static (already-completed) message from history
-function appendMsgStatic(role, text, sources, chunks) {
-  const chat = document.getElementById('chat-area');
+function setPrompt(txt) {
+  promptEl.value = txt;
+  promptEl.focus();
+  sendQuery();
+}
+
+// ── DOM Helpers & Markdown Parsing ───────────────────────────────────────────
+
+function parseMarkdown(text) {
+  if (window.marked) {
+    try {
+      return marked.parse(text);
+    } catch { return escHtml(text).replace(/\n/g, '<br>'); }
+  }
+  return escHtml(text).replace(/\n/g, '<br>');
+}
+
+function appendMsgStatic(role, text, sources, chunks, idx, timestamp) {
+  const stream = document.getElementById('chat-stream');
   const div = document.createElement('div');
-  div.className = 'msg ' + role;
+  div.className = 'msg-row ' + role;
 
   let metaHtml = '';
   if (sources && sources.length) {
-    const srcChips = [...new Set(sources)].map(s =>
-      `<span class="source-chip">${s.split(/[\\/]/).pop()}</span>`).join('');
-    metaHtml += `<div class="sources">${srcChips}</div>`;
+    const srcChips = [...new Set(sources)].map(s => {
+      const fileName = s.split(/[\\/]/).pop();
+      return `<span class="source-tag" onclick="openFilePreviewFromTag('${escHtml(fileName)}')" title="İçeriği gör">${escHtml(fileName)}</span>`;
+    }).join('');
+    metaHtml += `<div class="sources-box">${srcChips}</div>`;
   }
   if (chunks && chunks.length) {
     const chunksHtml = chunks.map(c => `
-      <div class="chunk-item">
-        <div style="font-size:11px;margin-bottom:4px;color:#fff">Skor: ${(c.rerank_score||c.score||0).toFixed(4)} · ${(c.source||'').split(/[\\/]/).pop()}</div>
+      <div class="chunk-card">
+        <div class="chunk-card-header">Skor: ${(c.rerank_score||c.score||0).toFixed(4)} · ${escHtml((c.source||'').split(/[\\/]/).pop())}</div>
         ${escHtml((c.text||'').slice(0,300))}${(c.text||'').length>300?'...':''}
       </div>`).join('');
-    metaHtml += `<div class="chunks-toggle" onclick="toggleChunks(this)">Bağlam Detaylarını Göster</div>
-      <div class="chunks-list">${chunksHtml}</div>`;
+    metaHtml += `<div class="chunks-btn" onclick="toggleChunks(this)">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        Bağlam Detaylarını Göster (${chunks.length})
+      </div>
+      <div class="chunks-container">${chunksHtml}</div>`;
   }
 
+  const timeHtml = timestamp ? `<span class="msg-timestamp">${timestamp}</span>` : '';
+  const parsedContent = role === 'ai' ? `<div class="markdown-body">${parseMarkdown(text)}</div>` : `<span>${escHtml(text)}</span>`;
+
   div.innerHTML = `
-    <div class="avatar">${role === 'user' ? 'U' : 'AI'}</div>
-    <div class="bubble" style="${role==='ai'?'width:100%':''}">${
-      role === 'user'
-        ? `<span style="font-size:18px;font-weight:400">${escHtml(text)}</span>`
-        : escHtml(text).replace(/\n/g,'<br>')
-    }<div id="meta-static-${Date.now()}">${metaHtml}</div></div>`;
-  chat.appendChild(div);
+    <div class="msg-avatar">${role === 'user' ? 'U' : 'AI'}</div>
+    <div class="msg-content" style="${role==='ai'?'width:100%':''}">
+      ${parsedContent}
+      <div>${metaHtml}</div>
+      <div class="msg-actions">
+        <button class="action-icon-btn" onclick="copyMessageText(decodeURIComponent(atob('${btoa(encodeURIComponent(text))}')))" title="Kopyala">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          Kopyala
+        </button>
+        ${idx !== undefined ? `
+        <button class="action-icon-btn" onclick="deleteMessageTurn(${idx})" title="Sil">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          Sil
+        </button>` : ''}
+        ${timeHtml}
+      </div>
+    </div>`;
+  stream.appendChild(div);
 }
 
-function appendMsg(role, text) {
-  const chat = document.getElementById('chat-area');
+function appendMsg(role, text, timestamp) {
+  const stream = document.getElementById('chat-stream');
   const div = document.createElement('div');
-  div.className = 'msg ' + role;
+  div.className = 'msg-row ' + role;
+  const timeHtml = timestamp ? `<span class="msg-timestamp">${timestamp}</span>` : '';
   div.innerHTML = `
-    <div class="avatar">${role === 'user' ? 'U' : 'AI'}</div>
-    <div class="bubble">${escHtml(text)}</div>`;
-  chat.appendChild(div);
-  
-  // Scroll main wrapper
-  const wrapper = document.getElementById('main-wrapper');
-  wrapper.scrollTop = wrapper.scrollHeight;
+    <div class="msg-avatar">${role === 'user' ? 'U' : 'AI'}</div>
+    <div class="msg-content">
+      <span>${escHtml(text)}</span>
+      <div class="msg-actions">${timeHtml}</div>
+    </div>`;
+  stream.appendChild(div);
+
+  const consoleEl = document.getElementById('main-console');
+  consoleEl.scrollTop = consoleEl.scrollHeight;
 }
 
 let _msgId = 0;
-function appendStreamingMsg() {
+function appendStreamingMsg(timestamp) {
   const id = ++_msgId;
-  const chat = document.getElementById('chat-area');
+  const stream = document.getElementById('chat-stream');
   const div = document.createElement('div');
-  div.className = 'msg ai'; div.id = 'msg-' + id;
-  
+  div.className = 'msg-row ai'; div.id = 'msg-' + id;
+
   div.innerHTML = `
-    <div class="avatar">AI</div>
-    <div class="bubble" style="width:100%">
-      <div id="content-${id}" style="min-height:24px"><div class="thinking" id="think-${id}">Yanıt Düşünülüyor <div class="dot-pulse"></div><div class="dot-pulse"></div><div class="dot-pulse"></div></div></div>
+    <div class="msg-avatar">AI</div>
+    <div class="msg-content" style="width:100%">
+      <div id="content-${id}">
+        <div class="thinking-box" id="think-${id}">
+          Yanıt düşünülüyor
+          <div class="thinking-dots"><span></span><span></span><span></span></div>
+        </div>
+      </div>
       <div id="meta-${id}"></div>
     </div>`;
-  chat.appendChild(div);
-  
-  const wrapper = document.getElementById('main-wrapper');
-  wrapper.scrollTop = wrapper.scrollHeight;
+  stream.appendChild(div);
+
+  const consoleEl = document.getElementById('main-console');
+  consoleEl.scrollTop = consoleEl.scrollHeight;
   return id;
 }
 
@@ -740,66 +2489,110 @@ function appendStreamingToken(id, token) {
   const contentEl = document.getElementById('content-' + id);
   const thinkEl = document.getElementById('think-' + id);
   if (thinkEl) thinkEl.remove();
-  
-  const htmlToken = escHtml(token).replace(/\n/g, '<br>');
-  contentEl.innerHTML += htmlToken;
-  
-  const wrapper = document.getElementById('main-wrapper');
-  wrapper.scrollTop = wrapper.scrollHeight;
+
+  // Safely append text during stream
+  const node = document.createTextNode(token);
+  contentEl.appendChild(node);
+
+  const consoleEl = document.getElementById('main-console');
+  consoleEl.scrollTop = consoleEl.scrollHeight;
+}
+
+function finalizeStreamingMsgMarkdown(id, fullText) {
+  const contentEl = document.getElementById('content-' + id);
+  if (contentEl) {
+    contentEl.innerHTML = `<div class="markdown-body">${parseMarkdown(fullText)}</div>`;
+  }
 }
 
 function updateStreamingMsgMetadata(id, sources, chunks) {
   const metaEl = document.getElementById('meta-' + id);
-  
-  const srcChips = [...new Set(sources)].map(s =>
-    `<span class="source-chip">${s.split(/[\\/]/).pop()}</span>`).join('');
-    
-  const chunksHtml = chunks.map((c, i) => `
-    <div class="chunk-item">
-      <div style="font-size:11px; margin-bottom:4px; color:#fff">Skor: ${(c.rerank_score||c.score||0).toFixed(4)} · ${(c.source||'').split(/[\\/]/).pop()}</div>
+
+  const srcChips = [...new Set(sources)].map(s => {
+    const fileName = s.split(/[\\/]/).pop();
+    return `<span class="source-tag" onclick="openFilePreviewFromTag('${escHtml(fileName)}')" title="İçeriği gör">${escHtml(fileName)}</span>`;
+  }).join('');
+
+  const chunksHtml = chunks.map(c => `
+    <div class="chunk-card">
+      <div class="chunk-card-header">Skor: ${(c.rerank_score||c.score||0).toFixed(4)} · ${escHtml((c.source||'').split(/[\\/]/).pop())}</div>
       ${escHtml((c.text||'').slice(0,300))}${c.text?.length>300?'...':''}
     </div>`).join('');
 
   metaEl.innerHTML = `
-    ${sources.length ? `<div class="sources">${srcChips}</div>` : ''}
+    ${sources.length ? `<div class="sources-box">${srcChips}</div>` : ''}
     ${chunks.length ? `
-    <div class="chunks-toggle" onclick="toggleChunks(this)">Bağlam Detaylarını Göster</div>
-    <div class="chunks-list">${chunksHtml}</div>` : ''}`;
+    <div class="chunks-btn" onclick="toggleChunks(this)">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      Bağlam Detaylarını Göster (${chunks.length})
+    </div>
+    <div class="chunks-container">${chunksHtml}</div>` : ''}`;
 }
 
 function toggleChunks(el) {
-  const list = el.nextElementSibling;
-  list.classList.toggle('open');
-  el.textContent = list.classList.contains('open') ? 'Bağlam Detaylarını Gizle' : 'Bağlam Detaylarını Göster';
+  const container = el.nextElementSibling;
+  container.classList.toggle('open');
+  el.classList.toggle('open', container.classList.contains('open'));
+}
+
+function openFilePreviewFromTag(fileName) {
+  const source = capsulesByKey.get(activeProject)?.sources?.find(item =>
+    item.display_name === fileName || item.display_name.split(/[\\/]/).pop() === fileName
+  );
+  if (source) viewSource(activeProject, source.id);
+  else toast('Bu kaynak için içerik önizlemesi bulunamadı', 'info');
 }
 
 function escHtml(s) {
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');
 }
 
-function toast(msg, type='') {
+function toast(msg, type = 'info') {
   const container = document.getElementById('toasts');
   const el = document.createElement('div');
-  el.className = 'toast ' + type;
-  el.textContent = msg;
+  el.className = `toast-item ${type}`;
+
+  let icon = 'ℹ️';
+  if (type === 'success') icon = '✓';
+  else if (type === 'error') icon = '⚠️';
+  else if (type === 'warning') icon = '⚡';
+
+  el.innerHTML = `<span style="font-weight:bold">${icon}</span> <span>${escHtml(msg)}</span>`;
   container.appendChild(el);
-  setTimeout(() => el.remove(), 4000);
+  setTimeout(() => el.remove(), 3500);
 }
 
-async function resetCollection() {
-  if(!confirm("Tüm belgeler kalıcı olarak silinecek. Onaylıyor musunuz?")) return;
+// ── Collection & File Actions ────────────────────────────────────────────────
+
+async function confirmResetCollection() {
+  const val = document.getElementById('reset-confirm-input').value.trim();
+  if (val.toUpperCase() !== 'SİL') {
+    toast('Lütfen onaylamak için "SİL" yazın', 'warning');
+    return;
+  }
+  closeResetModal();
+
   try {
-    const r = await fetch(`${API}/collection/reset`, { method: 'DELETE' });
-    if (r.ok) { toast('Koleksiyon sıfırlandı', 'success'); fetchStatus(); }
+    const r = await fetch(`${API}/collection/reset`, { method: 'DELETE', headers: authHeader() });
+    if (r.ok) {
+      toast('Koleksiyon sıfırlandı', 'success');
+      newChat();
+      fetchStatus();
+    }
     else { toast('Sıfırlama başarısız', 'error'); }
   } catch { toast('Sunucuya ulaşılamadı', 'error'); }
 }
 
 async function deleteFile(projId, b64FileId) {
-  if(!confirm("Bu dosyayı silmek istediğinize emin misiniz?")) return;
+  if (!getAuthToken()) {
+    toast('Bu işlem için lütfen önce giriş yapın', 'warning');
+    openAuthModal();
+    return;
+  }
+  if (!confirm("Bu dosyayı silmek istediğinize emin misiniz?")) return;
   const fileId = decodeURIComponent(atob(b64FileId));
   try {
-    const r = await fetch(`${API}/collection/delete_file?project_id=${encodeURIComponent(projId)}&file_id=${encodeURIComponent(fileId)}`, { method: 'DELETE' });
+    const r = await fetch(`${API}/collection/delete_file?project_id=${encodeURIComponent(projId)}&file_id=${encodeURIComponent(fileId)}`, { method: 'DELETE', headers: authHeader() });
     if (r.ok) { toast('Dosya silindi', 'success'); fetchStatus(); }
     else { toast('Silme işlemi başarısız', 'error'); }
   } catch { toast('Sunucuya ulaşılamadı', 'error'); }
@@ -808,17 +2601,17 @@ async function deleteFile(projId, b64FileId) {
 async function viewFile(projId, b64FileId) {
   const fileId = decodeURIComponent(atob(b64FileId));
   const modal = document.getElementById('file-modal');
-  const overlay = document.getElementById('file-modal-overlay');
+  const overlay = document.getElementById('modal-overlay');
   const content = document.getElementById('file-modal-content');
   const title = document.getElementById('file-modal-title');
-  
+
   title.textContent = 'Yükleniyor...';
   content.textContent = 'Dosya içeriği getiriliyor...';
   modal.classList.add('open');
   overlay.classList.add('open');
-  
+
   try {
-    const r = await fetch(`${API}/documents/content?project_id=${encodeURIComponent(projId)}&file_id=${encodeURIComponent(fileId)}`);
+    const r = await fetch(`${API}/documents/content?project_id=${encodeURIComponent(projId)}&file_id=${encodeURIComponent(fileId)}`, { headers: authHeader() });
     const d = await r.json();
     if (r.ok) {
       title.textContent = fileId.split(/[\\/]/).pop();
@@ -831,9 +2624,56 @@ async function viewFile(projId, b64FileId) {
   }
 }
 
-function closeFileModal() {
-  document.getElementById('file-modal').classList.remove('open');
-  document.getElementById('file-modal-overlay').classList.remove('open');
+async function deleteSource(capsuleId, sourceId) {
+  if (!getAuthToken()) {
+    toast('Bu işlem için lütfen önce giriş yapın', 'warning');
+    openAuthModal();
+    return;
+  }
+  if (!confirm('Bu kaynağı silmek istediğinize emin misiniz?')) return;
+  try {
+    const response = await fetch(
+      `${API}/capsules/${encodeURIComponent(capsuleId)}/sources/${encodeURIComponent(sourceId)}`,
+      { method: 'DELETE', headers: authHeader() }
+    );
+    const data = await readResponseJson(response);
+    if (!response.ok) {
+      toast(apiErrorMessage(data, 'Kaynak silinemedi'), 'error');
+      return;
+    }
+    selectedSourceIds.delete(sourceId);
+    await fetchStatus();
+    if (capsulesByKey.has(capsuleId)) selectProject(capsuleId);
+    toast('Kaynak silindi', 'success');
+  } catch {
+    toast('Sunucuya ulaşılamadı', 'error');
+  }
+}
+
+async function viewSource(capsuleId, sourceId) {
+  const modal = document.getElementById('file-modal');
+  const overlay = document.getElementById('modal-overlay');
+  const content = document.getElementById('file-modal-content');
+  const title = document.getElementById('file-modal-title');
+  title.textContent = 'Yükleniyor...';
+  content.textContent = 'Kaynak içeriği getiriliyor...';
+  modal.classList.add('open');
+  overlay.classList.add('open');
+  try {
+    const response = await fetch(
+      `${API}/capsules/${encodeURIComponent(capsuleId)}/sources/${encodeURIComponent(sourceId)}/content`,
+      { headers: authHeader() }
+    );
+    const data = await readResponseJson(response);
+    if (!response.ok || !data) {
+      content.textContent = 'Hata: ' + apiErrorMessage(data, 'İçerik alınamadı');
+      return;
+    }
+    title.textContent = data.display_name || 'Kaynak';
+    content.textContent = data.content || 'İçerik bulunamadı veya boş.';
+  } catch {
+    content.textContent = 'Sunucuya ulaşılamadı.';
+  }
 }
 </script>
 </body>

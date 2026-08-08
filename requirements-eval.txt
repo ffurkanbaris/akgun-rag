@@ -1,0 +1,4 @@
+-r requirements.txt
+
+beir>=2.2,<3.0
+datasets>=4.0,<6.0

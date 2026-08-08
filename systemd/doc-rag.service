@@ -1,0 +1,16 @@
+[Unit]
+Description=Doc RAG private-beta stack
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/doc-rag
+EnvironmentFile=/etc/doc-rag/app.env
+ExecStart=/usr/bin/docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --build
+ExecStop=/usr/bin/docker compose -f docker-compose.yml -f docker-compose.production.yml down
+TimeoutStartSec=15min
+
+[Install]
+WantedBy=multi-user.target

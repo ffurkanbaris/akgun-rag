@@ -19,15 +19,37 @@ How it works:
 from __future__ import annotations
 
 import shutil
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 
-from arq import ArqRedis
 from loguru import logger
 
 from src.config import get_settings
 from src.ingestion.pipeline import IngestionPipeline
 
+
+def _safe_job_directory(value: str, upload_root: Path) -> Path:
+    candidate = Path(value).resolve()
+    root = upload_root.resolve()
+    if candidate.parent != root or not candidate.name.startswith("doc-rag-"):
+        raise ValueError("Unsafe ingestion temporary directory")
+    return candidate
+
+
+def _cleanup_orphan_uploads(upload_root: Path, ttl_hours: int) -> None:
+    """Remove abandoned job directories while staying inside the configured root."""
+    upload_root.mkdir(parents=True, exist_ok=True)
+    cutoff = time.time() - (ttl_hours * 60 * 60)
+    for candidate in upload_root.iterdir():
+        if not candidate.is_dir() or not candidate.name.startswith("doc-rag-"):
+            continue
+        if candidate.stat().st_mtime >= cutoff:
+            continue
+        safe_candidate = _safe_job_directory(str(candidate), upload_root)
+        shutil.rmtree(safe_candidate, ignore_errors=True)
+        logger.info(f"Removed orphan upload directory: {safe_candidate.name}")
 
 # ── Task Functions ─────────────────────────────────────────────────────────────
 
@@ -37,7 +59,9 @@ async def run_ingestion(
     project_id: str,
     sources: List[str],
     reset_collection: bool,
+    user_id: str,
     tmp_dir: Optional[str] = None,
+    source_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     ARQ task: load → chunk → embed → upsert documents into Qdrant.
@@ -47,19 +71,34 @@ async def run_ingestion(
         job_id:           Unique job ID (for logging).
         project_id:       Target project namespace in Qdrant.
         sources:          List of file paths or URLs to ingest.
-        reset_collection: Drop and recreate the Qdrant collection first.
+        reset_collection: Replace documents in this user's project first.
+        user_id:          User ID owner of these documents.
         tmp_dir:          Temporary directory to delete after ingestion.
 
     Returns:
         Ingestion stats dict: {sources, pages_loaded, chunks_created, points_upserted}
     """
-    logger.info(f"[job {job_id}] Starting ingestion: {len(sources)} source(s), project='{project_id}'")
+    logger.info(f"[job {job_id}] Starting ingestion: {len(sources)} source(s), project='{project_id}', user='{user_id}'")
     try:
+        settings = get_settings()
+        upload_root = Path(settings.upload_tmp_root)
+        safe_tmp_dir: Path | None = None
+        if tmp_dir:
+            safe_tmp_dir = _safe_job_directory(tmp_dir, upload_root)
+        for source in sources:
+            if urlparse(source).scheme in {"http", "https"}:
+                continue
+            source_path = Path(source).resolve()
+            if safe_tmp_dir is None or source_path.parent != safe_tmp_dir:
+                raise ValueError("Worker jobs may only read files from their assigned upload directory")
+
         pipeline: IngestionPipeline = ctx["ingestion_pipeline"]
         stats = pipeline.ingest(
             sources=sources,
             project_id=project_id,
+            user_id=user_id,
             reset_collection=reset_collection,
+            source_id=source_id,
         )
         logger.info(f"[job {job_id}] Completed: {stats}")
         return stats
@@ -68,8 +107,13 @@ async def run_ingestion(
         raise  # ARQ will mark the job as failed and optionally retry
     finally:
         if tmp_dir:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
-            logger.debug(f"[job {job_id}] Cleaned up tmp dir: {tmp_dir}")
+            candidate = Path(tmp_dir).resolve()
+            try:
+                candidate = _safe_job_directory(tmp_dir, Path(get_settings().upload_tmp_root))
+                shutil.rmtree(candidate, ignore_errors=True)
+                logger.debug(f"[job {job_id}] Cleaned up tmp dir: {candidate}")
+            except ValueError:
+                logger.error(f"[job {job_id}] Refused to remove unsafe tmp dir: {candidate}")
 
 
 # ── Worker Lifecycle ───────────────────────────────────────────────────────────
@@ -82,6 +126,10 @@ async def startup(ctx: Dict[str, Any]) -> None:
     """
     logger.info("ARQ worker starting up — loading ingestion pipeline...")
     settings = get_settings()
+    _cleanup_orphan_uploads(
+        Path(settings.upload_tmp_root),
+        settings.upload_orphan_ttl_hours,
+    )
     ctx["ingestion_pipeline"] = IngestionPipeline(settings)
     logger.info("ARQ worker ready.")
 
@@ -120,3 +168,6 @@ class WorkerSettings:
 
     # How many jobs this worker runs concurrently (GPU is single-threaded anyway)
     max_jobs = 1
+
+    # Keep the ARQ health key fresh enough for the container healthcheck.
+    health_check_interval = 30

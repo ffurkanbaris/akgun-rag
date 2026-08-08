@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Dict, List, Union
+from uuid import uuid4
 
 from loguru import logger
 from tqdm import tqdm
@@ -21,8 +22,17 @@ from tqdm import tqdm
 from src.config import Settings, get_settings
 from src.embeddings.bge_m3 import BGEM3Embedder
 from src.ingestion.chunker import DocumentChunker
-from src.ingestion.loader import load_sources
+from src.ingestion.loader import load_sources_with_report
 from src.vectorstore.qdrant_store import QdrantStore
+
+
+def _ingestion_outcome(*, points_upserted: int, sources_failed: int) -> str:
+    """Return the public job outcome independently from ARQ's execution state."""
+    if points_upserted <= 0:
+        return "failed"
+    if sources_failed > 0:
+        return "partial"
+    return "complete"
 
 
 class IngestionPipeline:
@@ -32,7 +42,7 @@ class IngestionPipeline:
 
     def __init__(self, settings: Settings | None = None) -> None:
         self._settings = settings or get_settings()
-        self._loader_fn = load_sources
+        self._loader_fn = load_sources_with_report
         self._chunker = DocumentChunker(self._settings)
         self._embedder = BGEM3Embedder(self._settings)
         self._store = QdrantStore(self._settings)
@@ -41,22 +51,37 @@ class IngestionPipeline:
         self,
         sources: List[Union[str, Path]],
         project_id: str = "default",
+        user_id: str = "default",
         reset_collection: bool = False,
+        source_id: str | None = None,
     ) -> Dict[str, Any]:
 
-        if reset_collection:
-            self._store.delete_collection()
+        if not sources:
+            raise ValueError("At least one source is required")
+        if not project_id or not user_id:
+            raise ValueError("project_id and user_id are required")
+
         self._store.ensure_collection()
-        logger.info(f"Loading documents from {len(sources)} source(s)...")
-        documents = self._loader_fn([str(s) for s in sources])
+        self._store.assert_embedding_model(self._settings.bge_model_name)
+        if reset_collection:
+            self._store.delete_by_project(project_id=project_id, user_id=user_id)
+        logger.info(f"Loading documents from {len(sources)} source(s)... [user={user_id}]")
+        documents, source_results = self._loader_fn(
+            [str(s) for s in sources],
+            settings=self._settings,
+        )
         pages_loaded = len(documents)
         if pages_loaded == 0:
             logger.warning("No documents were loaded. Check your source paths.")
+            sources_failed = sum(item["status"] == "failed" for item in source_results)
             return {
+                "outcome": "failed",
                 "sources": len(sources),
                 "pages_loaded": 0,
                 "chunks_created": 0,
                 "points_upserted": 0,
+                "sources_failed": sources_failed,
+                "source_results": source_results,
             }
 
         logger.info("Chunking documents...")
@@ -65,20 +90,30 @@ class IngestionPipeline:
 
         if chunks_created == 0:
             logger.warning("No chunks produced. Documents may be empty.")
+            sources_failed = sum(item["status"] == "failed" for item in source_results)
             return {
+                "outcome": "failed",
                 "sources": len(sources),
                 "pages_loaded": pages_loaded,
                 "chunks_created": 0,
                 "points_upserted": 0,
+                "sources_failed": sources_failed,
+                "source_results": source_results,
             }
 
         # 3. Embed chunks in batches
         logger.info(f"Embedding {chunks_created} chunks with BGE-M3...")
         texts = [c.page_content for c in chunks]
+        ingestion_id = str(uuid4())
         metadatas = []
         for c in chunks:
             m = dict(c.metadata)
             m["project_id"] = project_id
+            m["user_id"] = user_id
+            if source_id:
+                m["source_id"] = source_id
+            m["ingestion_id"] = ingestion_id
+            m["embedding_model"] = self._settings.bge_model_name
             metadatas.append(m)
 
         batch_size = self._settings.embedding_batch_size
@@ -87,6 +122,8 @@ class IngestionPipeline:
         for i in tqdm(range(0, len(texts), batch_size), desc="Embedding batches"):
             batch_texts = texts[i : i + batch_size]
             batch_embs = self._embedder.embed(batch_texts)
+            if len(batch_embs) != len(batch_texts):
+                raise RuntimeError("Embedding model returned an unexpected number of vectors")
             all_embeddings.extend(batch_embs)
 
         # 4. Upsert to Qdrant
@@ -98,11 +135,37 @@ class IngestionPipeline:
         )
         points_upserted = len(ids)
 
+        # Cleanup happens after a complete upsert, keeping retries safe and preventing
+        # old tail chunks from surviving when a document becomes shorter.
+        for document_id in {str(meta["document_id"]) for meta in metadatas}:
+            self._store.delete_stale_document_chunks(
+                project_id=project_id,
+                user_id=user_id,
+                document_id=document_id,
+                ingestion_id=ingestion_id,
+            )
+        for document_id, source in {
+            (str(meta["document_id"]), str(meta["source"])) for meta in metadatas
+        }:
+            self._store.delete_legacy_source(
+                project_id=project_id,
+                user_id=user_id,
+                source=source,
+                document_id=document_id,
+            )
+
+        sources_failed = sum(item["status"] == "failed" for item in source_results)
         stats = {
+            "outcome": _ingestion_outcome(
+                points_upserted=points_upserted,
+                sources_failed=sources_failed,
+            ),
             "sources": len(sources),
             "pages_loaded": pages_loaded,
             "chunks_created": chunks_created,
             "points_upserted": points_upserted,
+            "sources_failed": sources_failed,
+            "source_results": source_results,
         }
         logger.info(f"Ingestion complete: {stats}")
         return stats

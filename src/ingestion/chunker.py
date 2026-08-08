@@ -18,6 +18,8 @@ Recommended token sizes for BGE-M3:
 
 from __future__ import annotations
 
+import hashlib
+from collections import defaultdict
 from typing import Callable, List
 
 from langchain_core.documents import Document
@@ -64,9 +66,19 @@ class DocumentChunker:
 
         chunks = self._splitter.split_documents(documents)
 
-        # Enrich metadata with a sequential chunk ID
-        for idx, chunk in enumerate(chunks):
-            chunk.metadata["chunk_id"] = idx
+        # IDs are stable within a logical document and safe to use for idempotent upserts.
+        per_document_index: dict[str, int] = defaultdict(int)
+        for chunk in chunks:
+            document_id = str(chunk.metadata.get("document_id") or chunk.metadata.get("source") or "unknown")
+            chunk_id = per_document_index[document_id]
+            per_document_index[document_id] += 1
+            start_index = int(chunk.metadata.get("start_index", 0))
+            page = chunk.metadata.get("page", 0)
+            content_hash = hashlib.sha256(chunk.page_content.encode("utf-8")).hexdigest()
+            chunk.metadata["chunk_id"] = chunk_id
+            chunk.metadata["chunk_uid"] = hashlib.sha256(
+                f"{document_id}:{page}:{start_index}:{content_hash}".encode("utf-8")
+            ).hexdigest()
             chunk.metadata.setdefault("source", "unknown")
 
         logger.info(
@@ -77,6 +89,8 @@ class DocumentChunker:
 
     def chunk_texts(self, texts: List[str], metadata: List[dict] | None = None) -> List[Document]:
         metadata = metadata or [{} for _ in texts]
+        if len(metadata) != len(texts):
+            raise ValueError("texts and metadata must have the same length")
         documents = [
             Document(page_content=text, metadata=meta)
             for text, meta in zip(texts, metadata)
