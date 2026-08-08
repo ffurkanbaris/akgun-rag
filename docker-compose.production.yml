@@ -12,14 +12,19 @@ services:
     networks: [backend]
 
   migrate:
-    env_file:
+    env_file: !override
       - /etc/doc-rag/app.env
     environment:
       - ENVIRONMENT=production
     networks: [backend]
 
+  models:
+    env_file: !override
+      - /etc/doc-rag/app.env
+    networks: [egress]
+
   api:
-    env_file:
+    env_file: !override
       - /etc/doc-rag/app.env
     ports: !reset []
     expose: ["8000"]
@@ -30,7 +35,7 @@ services:
     command: uvicorn src.api.app:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=*
 
   worker:
-    env_file:
+    env_file: !override
       - /etc/doc-rag/app.env
     networks: [backend, egress]
     environment:

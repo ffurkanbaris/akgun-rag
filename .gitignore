@@ -7,7 +7,7 @@ qdrant_storage/
 # ── User data (documents) ─────────────────────────────────────────────────────
 data/
 backups/
-
+docs/
 # ── Python bytecode ───────────────────────────────────────────────────────────
 __pycache__/
 *.pyc

@@ -47,6 +47,9 @@ def _set_session_cookies(response: Response, refresh_token: str, csrf_token: str
         samesite="strict",
         path="/auth",
     )
+    # Clear the former /auth-scoped CSRF cookie before issuing the corrected
+    # root-scoped one, so a browser cannot send two values for the same name.
+    response.delete_cookie(CSRF_COOKIE, path="/auth")
     response.set_cookie(
         CSRF_COOKIE,
         csrf_token,
@@ -54,12 +57,17 @@ def _set_session_cookies(response: Response, refresh_token: str, csrf_token: str
         httponly=False,
         secure=secure,
         samesite="strict",
-        path="/auth",
+        # The frontend is served from `/` and must read this double-submit
+        # token before it can call the /auth/refresh endpoint.  A cookie
+        # scoped to `/auth` is invisible to document.cookie on the homepage.
+        path="/",
     )
 
 
 def _clear_session_cookies(response: Response) -> None:
     response.delete_cookie(REFRESH_COOKIE, path="/auth")
+    response.delete_cookie(CSRF_COOKIE, path="/")
+    # Remove CSRF cookies written by releases before the path correction.
     response.delete_cookie(CSRF_COOKIE, path="/auth")
 
 

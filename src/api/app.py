@@ -37,6 +37,7 @@ from arq.jobs import Job, JobStatus
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from loguru import logger
 from qdrant_client import models as qdrant_models
 from sqlalchemy import select, text
@@ -271,6 +272,9 @@ async def add_security_headers(request, call_next):
     if request.url.path in {"/auth/login", "/auth/token", "/"}:
         response.headers["Cache-Control"] = "no-store"
         response.headers["Pragma"] = "no-cache"
+    elif request.url.path.startswith("/static/"):
+        # Assets are unversioned for now; revalidate them after deployments.
+        response.headers["Cache-Control"] = "no-cache"
     return response
 
 app.include_router(auth_router)
@@ -340,7 +344,11 @@ async def _job_response(job: Job) -> Dict[str, Any]:
 
 # ── UI ────────────────────────────────────────────────────────────────────────
 
-_UI_PATH = Path(__file__).resolve().parent.parent.parent / "ui.html"
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+_UI_PATH = _PROJECT_ROOT / "ui.html"
+_STATIC_PATH = _PROJECT_ROOT / "static"
+
+app.mount("/static", StaticFiles(directory=_STATIC_PATH), name="static")
 
 
 @app.get("/", include_in_schema=False)

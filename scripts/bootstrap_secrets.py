@@ -23,7 +23,13 @@ def _read_env(path: Path) -> tuple[list[str], dict[str, str]]:
         if not stripped or stripped.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
-        values[key.strip()] = value.strip()
+        # dotenv-style inline comments are not part of the value.  Without
+        # this, the documented development placeholder
+        # ``POSTGRES_PASSWORD=postgres  # ...`` looks like a strong password.
+        normalized = value.strip()
+        if " #" in normalized:
+            normalized = normalized.split(" #", 1)[0].rstrip()
+        values[key.strip()] = normalized
     return lines, values
 
 
