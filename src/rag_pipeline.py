@@ -38,6 +38,11 @@ from src.retrieval.parent_store import ParentDocumentStore
 from src.retrieval.reranker import BGEReranker
 from src.retrieval.retriever import HybridRetriever
 
+CAPSULE_SUMMARY_RETRIEVAL_QUERY = (
+    "Provide a representative overview of this knowledge capsule, including its main topics, "
+    "key facts, conclusions, and important information."
+)
+
 
 class RAGPipeline:
     """
@@ -214,6 +219,32 @@ class RAGPipeline:
         return {
             "question": question,
             "answer": result["answer"],
+            "sources": result["sources"],
+            "chunks": result.get("used_chunks", top_chunks),
+        }
+
+    def summarize_capsule(
+        self,
+        project_id: str,
+        user_id: str,
+        filter: Optional[qdrant_models.Filter] = None,
+    ) -> Dict[str, Any]:
+        """Summarize representative indexed evidence from one user-owned capsule."""
+        top_chunks = self._retrieve_and_rerank(
+            CAPSULE_SUMMARY_RETRIEVAL_QUERY,
+            project_id,
+            user_id,
+            top_k=None,
+            top_n=None,
+            filter=filter,
+            conversation_history=None,
+        )
+        if not top_chunks:
+            return {"summary": "", "sources": [], "chunks": []}
+
+        result = self._llm.summarize(top_chunks)
+        return {
+            "summary": result["summary"],
             "sources": result["sources"],
             "chunks": result.get("used_chunks", top_chunks),
         }

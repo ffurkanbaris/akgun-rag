@@ -181,6 +181,14 @@ class QueryResponse(BaseModel):
     chunks: List[ChunkResult]
 
 
+class CapsuleSummaryResponse(BaseModel):
+    capsule_id: str
+    status: Literal["ready", "empty"]
+    summary: str
+    sources: List[str] = Field(default_factory=list)
+    chunks: List[ChunkResult] = Field(default_factory=list)
+
+
 class IngestionProgress(BaseModel):
     stage: Literal["queued", "extracting_text", "chunking", "embedding", "indexing", "ready", "failed"]
     percent: int = Field(ge=0, le=100)

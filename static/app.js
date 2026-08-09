@@ -12,6 +12,9 @@ let capsulesByKey = new Map();
 let selectedSourceIds = new Set();
 let sourceFilter = '';
 const pendingHistoryDeletes = new Set();
+const capsuleSummaryCache = new Map();
+let summaryRequest = null;
+let summaryRequestSequence = 0;
 
 function getCurrentUser() {
   return currentUser;
@@ -155,6 +158,8 @@ function resetWorkspaceState() {
   document.getElementById('prompt').value = '';
   document.getElementById('file-input').value = '';
   document.getElementById('selected-files-list').innerHTML = '';
+  capsuleSummaryCache.clear();
+  clearCapsuleSummaryPanel({ abort: true });
 
   const sendBtn = document.getElementById('send-btn');
   if (sendBtn) updateSendBtnUI(false);
@@ -418,8 +423,107 @@ function selectProject(proj) {
     else el.classList.remove('active');
   });
 
+  clearCapsuleSummaryPanel();
   renderHistory(proj);
+  void loadCapsuleSummary(proj);
   hydrateHistory(proj);
+}
+
+function capsuleSummarySignature(capsule) {
+  return (capsule?.sources || [])
+    .filter(source => source.status === 'ready' || source.status === 'partial')
+    .map(source => [source.id, source.status, source.updated_at, source.chunk_count].join(':'))
+    .sort()
+    .join('|');
+}
+
+function clearCapsuleSummaryPanel({ abort = false } = {}) {
+  if (abort && summaryRequest?.controller) summaryRequest.controller.abort();
+  if (abort) summaryRequest = null;
+  const panel = document.getElementById('capsule-summary');
+  const content = document.getElementById('capsule-summary-content');
+  const sources = document.getElementById('capsule-summary-sources');
+  if (panel) panel.hidden = true;
+  if (content) content.replaceChildren();
+  if (sources) sources.replaceChildren();
+}
+
+function renderCapsuleSummary(capsuleId, state, data = null) {
+  if (capsuleId !== activeProject) return;
+  const panel = document.getElementById('capsule-summary');
+  const content = document.getElementById('capsule-summary-content');
+  const sources = document.getElementById('capsule-summary-sources');
+  if (!panel || !content || !sources) return;
+
+  panel.hidden = false;
+  document.getElementById('hero').style.display = 'none';
+  content.replaceChildren();
+  sources.replaceChildren();
+
+  const message = document.createElement('div');
+  if (state === 'loading') {
+    message.className = 'capsule-summary-loading';
+    message.textContent = 'Kapsül özeti hazırlanıyor…';
+  } else if (state === 'error') {
+    message.className = 'capsule-summary-error';
+    message.textContent = 'Kapsül özeti alınamadı. Lütfen kapsülü yeniden seçerek tekrar deneyin.';
+  } else if (data?.status === 'empty') {
+    message.className = 'capsule-summary-empty';
+    message.textContent = data.summary;
+  } else {
+    message.className = 'markdown-body';
+    message.innerHTML = parseMarkdown(data?.summary || 'Kapsül özeti bulunamadı.');
+    for (const source of data?.sources || []) {
+      const sourceLabel = document.createElement('span');
+      sourceLabel.className = 'capsule-summary-source';
+      sourceLabel.textContent = source;
+      sources.appendChild(sourceLabel);
+    }
+  }
+  content.appendChild(message);
+}
+
+async function loadCapsuleSummary(capsuleId) {
+  const capsule = capsulesByKey.get(capsuleId);
+  if (!capsule || !getAuthToken()) return;
+  const signature = capsuleSummarySignature(capsule);
+
+  if (summaryRequest && (summaryRequest.capsuleId !== capsuleId || summaryRequest.signature !== signature)) {
+    summaryRequest.controller.abort();
+    summaryRequest = null;
+  }
+
+  const cached = capsuleSummaryCache.get(capsuleId);
+  if (cached?.signature === signature) {
+    renderCapsuleSummary(capsuleId, 'ready', cached.data);
+    return;
+  }
+  if (summaryRequest?.capsuleId === capsuleId && summaryRequest.signature === signature) {
+    renderCapsuleSummary(capsuleId, 'loading');
+    return;
+  }
+
+  const requestId = ++summaryRequestSequence;
+  const controller = new AbortController();
+  summaryRequest = { capsuleId, signature, requestId, controller };
+  renderCapsuleSummary(capsuleId, 'loading');
+
+  try {
+    const response = await fetch(
+      `${API}/capsules/${encodeURIComponent(capsuleId)}/summary`,
+      { headers: authHeader(), signal: controller.signal },
+    );
+    const data = await readResponseJson(response);
+    if (!response.ok || !data) throw new Error('Capsule summary failed');
+    if (requestId !== summaryRequestSequence || capsuleId !== activeProject) return;
+    capsuleSummaryCache.set(capsuleId, { signature, data });
+    renderCapsuleSummary(capsuleId, 'ready', data);
+  } catch (error) {
+    if (error.name === 'AbortError' || requestId !== summaryRequestSequence || capsuleId !== activeProject) return;
+    renderCapsuleSummary(capsuleId, 'error');
+  } finally {
+    if (summaryRequest?.requestId === requestId) summaryRequest = null;
+  }
 }
 
 function updateActiveSourceCount() {
@@ -538,7 +642,7 @@ function renderHistory(proj) {
   const hero = document.getElementById('hero');
 
   if (!history || history.length === 0) {
-    hero.style.display = 'block';
+    hero.style.display = document.getElementById('capsule-summary').hidden ? 'block' : 'none';
     return;
   }
 
@@ -727,6 +831,7 @@ async function fetchStatus() {
   if (!token) {
     capsulesByKey = new Map();
     selectedSourceIds.clear();
+    clearCapsuleSummaryPanel({ abort: true });
     updateActiveSourceCount();
     list.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Kapsüllerinizi görmek için lütfen giriş yapın.</div>';
     return;
@@ -744,6 +849,7 @@ async function fetchStatus() {
     capsulesByKey = new Map(capsules.map(capsule => [capsule.capsule_id, capsule]));
     if (!capsules.length) {
       selectedSourceIds.clear();
+      clearCapsuleSummaryPanel({ abort: true });
       updateActiveSourceCount();
       list.innerHTML = '<div style="font-size:12px;color:var(--text-muted);">Henüz Kapsül bulunmuyor. İlk Kapsülünüzü oluşturun.</div>';
       return;
@@ -769,6 +875,7 @@ async function fetchStatus() {
     document.getElementById('project-input').value = activeName;
 
     renderCapsuleList();
+    void loadCapsuleSummary(activeProject);
   } catch {
     list.innerHTML = '<div style="font-size:12px;color:var(--danger);">Sunucuya ulaşılamadı.</div>';
   }

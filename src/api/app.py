@@ -48,6 +48,7 @@ from src.api.models import (
     CapsuleCreate,
     CapsuleRename,
     CapsuleResponse,
+    CapsuleSummaryResponse,
     ChunkResult,
     CollectionInfoResponse,
     ConversationMessageCreate,
@@ -451,6 +452,95 @@ async def list_capsules(
 ):
     """List the signed-in user's capsules with their durable sources."""
     return await _capsule_responses(db, current_user.id)
+
+
+@app.get(
+    "/capsules/{capsule_id}/summary",
+    response_model=CapsuleSummaryResponse,
+    tags=["Capsules"],
+)
+async def summarize_capsule(
+    capsule_id: str,
+    http_request: Request = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return a grounded overview of the ready sources in one owned capsule."""
+    import asyncio
+
+    if http_request is not None:
+        await enforce_limit(http_request, "query", current_user.id, settings.query_rate_limit, 60)
+    capsule = await _require_owned_project(db, owner_id=current_user.id, project_key=capsule_id)
+    ready_source_ids = list((await db.execute(
+        select(Source.id).where(
+            Source.capsule_id == capsule.id,
+            Source.deleted_at.is_(None),
+            Source.status.in_({"ready", "partial"}),
+        )
+    )).scalars())
+    if not ready_source_ids:
+        return CapsuleSummaryResponse(
+            capsule_id=capsule.project_key,
+            status="empty",
+            summary="This capsule has no ready documents to summarize yet.",
+        )
+
+    source_filter = await _selected_source_filter(
+        db,
+        capsule=capsule,
+        selected_source_ids=ready_source_ids,
+    )
+    pipeline = get_rag_pipeline()
+    loop = asyncio.get_running_loop()
+
+    def execute_summary():
+        if not _query_slots.acquire(timeout=settings.query_queue_timeout_seconds):
+            raise QueryCapacityError("Query capacity is temporarily exhausted")
+        try:
+            return pipeline.summarize_capsule(
+                project_id=capsule.project_key,
+                user_id=current_user.id,
+                filter=source_filter,
+            )
+        finally:
+            _query_slots.release()
+
+    try:
+        result = await loop.run_in_executor(None, execute_summary)
+    except QueryCapacityError:
+        raise HTTPException(status_code=503, detail="The query service is busy; retry shortly")
+    except Exception:
+        logger.exception("Capsule summary failed")
+        raise HTTPException(status_code=500, detail="Capsule summary failed")
+
+    if not result["chunks"]:
+        return CapsuleSummaryResponse(
+            capsule_id=capsule.project_key,
+            status="empty",
+            summary="This capsule has no indexed content to summarize yet.",
+        )
+
+    return CapsuleSummaryResponse(
+        capsule_id=capsule.project_key,
+        status="ready",
+        summary=result["summary"],
+        sources=result["sources"],
+        chunks=[
+            ChunkResult(
+                text=chunk.get("text", ""),
+                score=chunk.get("score", 0.0),
+                rerank_score=chunk.get("rerank_score"),
+                source=chunk.get("source"),
+                chunk_id=chunk.get("chunk_id"),
+                page=chunk.get("page"),
+                source_id=chunk.get("source_id"),
+                parent_id=chunk.get("parent_id"),
+                matched_child_text=chunk.get("matched_child_text"),
+                matched_child_id=chunk.get("matched_child_id"),
+            )
+            for chunk in result["chunks"]
+        ],
+    )
 
 
 @app.get("/trash", tags=["Recovery"])
