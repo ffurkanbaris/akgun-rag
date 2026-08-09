@@ -308,6 +308,8 @@ All settings are loaded from `.env` via Pydantic `BaseSettings`. Copy `.env.exam
 | `CHUNK_OVERLAP` | `46` | 12% continuity overlap between semantic child chunks |
 | `PARENT_CHUNK_OVERLAP` | `184` | 12% token overlap between parent passages |
 | `PARENT_RETRIEVAL_TOP_N` | `4` | Maximum distinct parent passages used as evidence |
+| `LLM_MAX_OUTPUT_TOKENS` | `4096` | Per-call Gemini output limit (128–8192) |
+| `LLM_MAX_CONTINUATIONS` | `2` | Automatic follow-up calls after a `MAX_TOKENS` response (0–4) |
 | `LLM_EVIDENCE_MAX_CONTEXT_CHARS` | `24000` | Focused evidence budget before the hard LLM context limit |
 | `API_HOST` | `0.0.0.0` | FastAPI bind host |
 | `API_PORT` | `8000` | FastAPI bind port |

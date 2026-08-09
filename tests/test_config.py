@@ -27,6 +27,14 @@ def test_ingestion_job_timeout_has_safe_default():
     assert Settings(_env_file=None).ingestion_job_timeout_seconds == 900
 
 
+def test_llm_output_and_continuation_defaults_are_bounded():
+    settings = Settings(_env_file=None)
+    assert settings.llm_max_output_tokens == 4096
+    assert settings.llm_max_continuations == 2
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, llm_max_continuations=5)
+
+
 def test_production_rejects_default_secret():
     with pytest.raises(ValidationError, match="JWT_SECRET_KEY"):
         Settings(

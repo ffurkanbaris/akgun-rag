@@ -35,3 +35,36 @@ def test_retrieval_question_uses_last_user_turn():
     )
     assert "Explain the experiment" in result
     assert "What happened next?" in result
+
+
+def test_stream_query_forwards_llm_continuation_events():
+    pipeline = RAGPipeline.__new__(RAGPipeline)
+
+    class Llm:
+        @staticmethod
+        def prepare_context(chunks):
+            return chunks, "prepared context"
+
+        @staticmethod
+        def extract_sources(chunks):
+            return ["report.pdf"]
+
+        @staticmethod
+        def stream(**kwargs):
+            assert kwargs["context_chunks"] == [{"text": "evidence", "source": "report.pdf"}]
+            yield {"type": "token", "content": "First segment"}
+            yield {"type": "continuation", "continuation": 1}
+            yield {"type": "token", "content": " second segment"}
+            yield {"type": "complete", "finish_reason": "STOP", "continuations": 1}
+
+    pipeline._llm = Llm()
+    pipeline._retrieve_and_rerank = lambda *args, **kwargs: [{"text": "evidence", "source": "report.pdf"}]
+
+    events = list(pipeline.stream_query("Explain", project_id="capsule-a", user_id="user-a"))
+
+    assert events[0] == {
+        "type": "metadata",
+        "sources": ["report.pdf"],
+        "chunks": [{"text": "evidence", "source": "report.pdf"}],
+    }
+    assert [event["type"] for event in events[1:]] == ["token", "continuation", "token", "complete"]

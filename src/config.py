@@ -45,7 +45,8 @@ class Settings(BaseSettings):
     gemini_model: str = Field(default="gemini-2.5-flash")
     llm_timeout_seconds: float = Field(default=60.0, gt=0, le=300)
     llm_max_retries: int = Field(default=2, ge=0, le=10)
-    llm_max_output_tokens: int = Field(default=2048, ge=128, le=8192)
+    llm_max_output_tokens: int = Field(default=4096, ge=128, le=8192)
+    llm_max_continuations: int = Field(default=2, ge=0, le=4)
     llm_max_context_chars: int = Field(default=30000, ge=2000, le=200000)
 
     # ── Embedding & Reranking ─────────────────────────────────────────────────

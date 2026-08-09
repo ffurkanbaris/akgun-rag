@@ -1287,6 +1287,7 @@ async function sendQuery() {
   let fullAnswer = '';
   let finalSources = [];
   let finalChunks = [];
+  let outputLimitReached = false;
 
   abortController = new AbortController();
 
@@ -1333,6 +1334,10 @@ async function sendQuery() {
             } else if (data.type === 'token') {
               fullAnswer += data.content;
               appendStreamingToken(aiMsgId, data.content);
+            } else if (data.type === 'continuation') {
+              showStreamingContinuation(aiMsgId);
+            } else if (data.type === 'complete' && data.finish_reason === 'MAX_TOKENS') {
+              outputLimitReached = true;
             } else if (data.type === 'error') {
               appendStreamingToken(aiMsgId, `\n\n[Hata: ${data.content}]`);
             }
@@ -1343,6 +1348,7 @@ async function sendQuery() {
 
     // Final markdown render pass
     finalizeStreamingMsgMarkdown(aiMsgId, fullAnswer);
+    if (outputLimitReached) showStreamingLimitNote(aiMsgId);
 
     if (fullAnswer) {
       pushToHistory(activeProject, {
@@ -1512,6 +1518,7 @@ function appendStreamingToken(id, token) {
   const contentEl = document.getElementById('content-' + id);
   const thinkEl = document.getElementById('think-' + id);
   if (thinkEl) thinkEl.remove();
+  document.getElementById('continuation-' + id)?.remove();
 
   // Safely append text during stream
   const node = document.createTextNode(token);
@@ -1526,6 +1533,26 @@ function appendStreamingToken(id, token) {
       if (scrollToBottomBtn) scrollToBottomBtn.classList.toggle('visible', !nearBottom);
     });
   }
+}
+
+function showStreamingContinuation(id) {
+  const contentEl = document.getElementById('content-' + id);
+  if (!contentEl || document.getElementById('continuation-' + id)) return;
+  const status = document.createElement('div');
+  status.className = 'thinking-box continuation-box';
+  status.id = 'continuation-' + id;
+  status.innerHTML = 'Yanıt sürdürülüyor<div class="thinking-dots"><span></span><span></span><span></span></div>';
+  contentEl.appendChild(status);
+}
+
+function showStreamingLimitNote(id) {
+  const contentEl = document.getElementById('content-' + id);
+  if (!contentEl || document.getElementById('limit-note-' + id)) return;
+  const note = document.createElement('p');
+  note.className = 'stream-limit-note';
+  note.id = 'limit-note-' + id;
+  note.textContent = 'Yanıt izin verilen uzunluk sınırına ulaştı; daha dar bir soru ile devam edebilirsiniz.';
+  contentEl.appendChild(note);
 }
 
 function finalizeStreamingMsgMarkdown(id, fullText) {

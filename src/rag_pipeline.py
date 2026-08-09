@@ -273,5 +273,8 @@ class RAGPipeline:
             "chunks": used_chunks,
         }
 
-        for token in self._llm.stream(question=question, context_chunks=used_chunks, conversation_history=conversation_history):
-            yield {"type": "token", "content": token}
+        yield from self._llm.stream(
+            question=question,
+            context_chunks=used_chunks,
+            conversation_history=conversation_history,
+        )

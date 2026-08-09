@@ -142,7 +142,7 @@ def test_summary_with_ready_source_but_no_indexed_content_is_empty(monkeypatch):
     )
 
     assert response.status == "empty"
-    assert "no indexed content" in response.summary
+    assert "indekslenmiş içerik" in response.summary
 
 
 def test_capsule_summary_generation_failure_returns_api_error(monkeypatch):

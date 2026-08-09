@@ -52,5 +52,16 @@ def test_markdown_renderer_is_local_and_not_cdn_backed():
     assert "javascript:" not in markdown
 
 
+def test_streaming_ui_indicates_automatic_llm_continuation():
+    javascript = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
+
+    assert "data.type === 'continuation'" in javascript
+    assert "showStreamingContinuation(aiMsgId);" in javascript
+    assert "function showStreamingContinuation(id)" in javascript
+    assert "document.getElementById('continuation-' + id)?.remove();" in javascript
+    assert "data.type === 'complete' && data.finish_reason === 'MAX_TOKENS'" in javascript
+    assert "function showStreamingLimitNote(id)" in javascript
+
+
 def html_text_with_assets(css: str, javascript: str) -> str:
     return css + javascript + (ROOT / "ui.html").read_text(encoding="utf-8")

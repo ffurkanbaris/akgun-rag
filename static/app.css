@@ -900,6 +900,13 @@
     color: var(--accent);
     font-weight: 500;
   }
+  .continuation-box { margin-top: 12px; }
+  .stream-limit-note {
+    margin: 14px 0 0;
+    color: var(--text-muted);
+    font-size: 12.5px;
+    font-style: italic;
+  }
   .thinking-dots span {
     display: inline-block;
     width: 5px; height: 5px;

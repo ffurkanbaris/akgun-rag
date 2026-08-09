@@ -482,7 +482,7 @@ async def summarize_capsule(
         return CapsuleSummaryResponse(
             capsule_id=capsule.project_key,
             status="empty",
-            summary="This capsule has no ready documents to summarize yet.",
+            summary="Bu kapsülde özetlenebilecek hazır belge bulunmuyor.",
         )
 
     source_filter = await _selected_source_filter(
@@ -517,7 +517,7 @@ async def summarize_capsule(
         return CapsuleSummaryResponse(
             capsule_id=capsule.project_key,
             status="empty",
-            summary="This capsule has no indexed content to summarize yet.",
+            summary="Bu kapsülde özetlenebilecek indekslenmiş içerik bulunmuyor.",
         )
 
     return CapsuleSummaryResponse(
